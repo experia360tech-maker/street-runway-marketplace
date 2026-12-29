@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useParams } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Settings,
   Star,
+  Truck,
   UserRound,
 } from "lucide-react";
 import {
@@ -54,13 +55,27 @@ const rowsFrom = (value: unknown): Row[] => {
     return (inner as Result<Row[]>).data!;
   return [];
 };
-const display = (value: unknown) =>
-  value == null ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
-const json = (value: unknown) => JSON.stringify(value, null, 2);
+const display = (value: unknown): string => {
+  if (value == null || value === "") return "—";
+  if (Array.isArray(value)) {
+    if (value.every((item) => typeof item !== "object" || item === null))
+      return value.map(display).join(", ") || "—";
+    return `${value.length} items`;
+  }
+  if (typeof value === "object") {
+    const row = value as Row;
+    const label = row["name"] ?? row["title"] ?? row["status"] ?? row["label"];
+    return typeof label === "string" || typeof label === "number"
+      ? String(label)
+      : "Details available";
+  }
+  return String(value);
+};
 const money = (value: unknown) => `₹${Number(value ?? 0).toLocaleString("en-IN")}`;
 
 function Portal() {
   const { page } = useParams({ from: "/portal/$page" });
+  const navigate = useNavigate();
   const [user, setUser] = useState<Row | null>(() => {
     try {
       if (typeof window === "undefined") return null;
@@ -79,17 +94,13 @@ function Portal() {
     window.setTimeout(() => setNotice(""), 5000);
   };
   const logout = async () => {
-    try {
-      await services.auth.logout();
-    } catch {
-      /* local session is still cleared */
-    }
+    void services.auth.logout().catch(() => undefined);
     clearApiToken();
     localStorage.removeItem("modora-user");
     localStorage.removeItem("modora-cart");
     localStorage.removeItem("modora-wishlist");
     setUser(null);
-    inform("Signed out.");
+    await navigate({ to: "/" });
   };
   const authSuccess = (next: Row, token: string, panel: Panel) => {
     setApiToken(token, panel);
@@ -120,21 +131,32 @@ function Portal() {
         "forgot-password": "Reset password",
         orders: "Your orders",
         wishlist: "Saved products",
-        info: "Information",
+        info: "Help center",
       } as Record<string, string>
     )[page] || "Marketplace";
+  const isCustomerPage = page === "account" || page === "orders" || page === "wishlist";
+  const isAuthPage = page === "register";
   if (page === "login") return <SignIn panel="website" onSuccess={authSuccess} />;
   return (
-    <main className="portal-page">
-      <header className="portal-top">
-        <BrandLogo className="portal-brand" />
-        <Link to="/" className="portal-back">
-          <ArrowLeft size={15} /> Back to shop
-        </Link>
-      </header>
-      <div className="portal-wrap">
-        <div className="portal-kicker">STREETRUNWAY / {page.replaceAll("-", " ").toUpperCase()}</div>
-        <h1>{title}</h1>
+    <div className={isCustomerPage ? "account-site-shell" : undefined}>
+      {isCustomerPage && <CustomerSiteHeader />}
+      <main className="portal-page">
+        {!isCustomerPage && !isAuthPage && (
+          <header className="portal-top">
+            <BrandLogo className="portal-brand" />
+            <Link to="/" className="portal-back">
+              <ArrowLeft size={15} /> Back to shop
+            </Link>
+          </header>
+        )}
+        <div className={`portal-wrap${isCustomerPage ? " customer-portal-wrap" : ""}${isAuthPage ? " auth-page-wrap" : ""}`}>
+          {isAuthPage && <BrandLogo className="auth-page-brand" tagline />}
+          {!isCustomerPage && !isAuthPage && (
+            <>
+              <div className="portal-kicker">STREETRUNWAY / {page.replaceAll("-", " ").toUpperCase()}</div>
+              <h1>{title}</h1>
+            </>
+          )}
         {page === "register" && <Register onSuccess={authSuccess} inform={inform} />}
         {page === "vendor-apply" && <VendorRegister onSuccess={authSuccess} inform={inform} />}
         {page === "forgot-password" && <PasswordReset inform={inform} />}
@@ -151,12 +173,9 @@ function Portal() {
           <CustomerArea page={page} user={user} inform={inform} onLogout={() => void logout()} />
         )}
         {page === "info" && (
-          <section className="portal-card">
-            <h2>Marketplace API status</h2>
-            <OperationPanel inform={inform} />
-          </section>
+          <HelpCenter />
         )}
-        {user && (
+        {!isCustomerPage && user && (
           <section className="portal-card profile-summary">
             <div className="profile-avatar">
               {String(user["first_name"] ?? user["name"] ?? "?")[0]}
@@ -175,26 +194,127 @@ function Portal() {
             </button>
           </section>
         )}
-        <nav className="portal-links">
-          <span>QUICK LINKS</span>
-          <Link to="/portal/$page" params={{ page: "login" }}>
-            Sign in
-          </Link>
-          <Link to="/portal/$page" params={{ page: "account" }}>
-            Account
-          </Link>
-          <Link to="/portal/$page" params={{ page: "vendor-apply" }}>
-            Sell with us
-          </Link>
-        </nav>
-      </div>
-      {notice && (
-        <div className="portal-toast">
-          <Check size={16} />
-          {notice}
+          {!isCustomerPage && !isAuthPage && (
+            <nav className="portal-links">
+              <span>QUICK LINKS</span>
+              <Link to="/portal/$page" params={{ page: "login" }}>Sign in</Link>
+              <Link to="/portal/$page" params={{ page: "account" }}>Account</Link>
+              <Link to="/portal/$page" params={{ page: "vendor-apply" }}>Sell with us</Link>
+            </nav>
+          )}
         </div>
-      )}
-    </main>
+        {notice && (
+          <div className="portal-toast">
+            <Check size={16} />
+            {notice}
+          </div>
+        )}
+      </main>
+      {isCustomerPage && <CustomerSiteFooter />}
+    </div>
+  );
+}
+
+function CustomerSiteHeader() {
+  return (
+    <>
+      <div className="announcement account-announcement">
+        <span><Truck size={13} /> Free Shipping on orders above ₹999</span>
+        <span>
+          <Link to="/portal/$page" params={{ page: "orders" }}>Track Order</Link>
+          <Link to="/portal/$page" params={{ page: "info" }}>Help center</Link>
+        </span>
+      </div>
+      <header className="site-header account-site-header">
+        <BrandLogo className="site-brand" tagline />
+        <nav className="account-site-nav" aria-label="Main navigation">
+          <Link to="/">Shop</Link>
+          <Link to="/portal/$page" params={{ page: "orders" }}>Orders</Link>
+          <Link to="/portal/$page" params={{ page: "wishlist" }}>Wishlist</Link>
+        </nav>
+        <Link
+          className="icon-button"
+          aria-label="Your account"
+          to="/portal/$page"
+          params={{ page: "account" }}
+        >
+          <UserRound size={19} />
+        </Link>
+      </header>
+    </>
+  );
+}
+
+function CustomerSiteFooter() {
+  return (
+    <footer className="site-footer account-site-footer">
+      <div className="footer-top">
+        <div className="footer-brand">
+          <BrandLogo className="footer-wordmark" />
+          <p>A more thoughtful way to get dressed.<br />Independent Indian labels, all in one place.</p>
+        </div>
+        <div>
+          <b>EXPLORE</b>
+          <Link to="/">Shop all</Link>
+          <Link to="/portal/$page" params={{ page: "wishlist" }}>Saved products</Link>
+          <Link to="/portal/$page" params={{ page: "orders" }}>Your orders</Link>
+        </div>
+        <div>
+          <b>HERE TO HELP</b>
+          <Link to="/portal/$page" params={{ page: "info" }}>Help center</Link>
+          <Link to="/portal/$page" params={{ page: "orders" }}>Track your order</Link>
+          <Link to="/portal/$page" params={{ page: "account" }}>My account</Link>
+        </div>
+      </div>
+      <div className="footer-bottom">
+        <span>© 2026 Street Runway.</span>
+        <Link to="/portal/$page" params={{ page: "info" }}>Help center</Link>
+      </div>
+    </footer>
+  );
+}
+
+function HelpCenter() {
+  const topics = [
+    {
+      title: "Where can I find my order status?",
+      answer: "Open Your orders from the account menu to review your orders and their latest status.",
+    },
+    {
+      title: "How do I request a return?",
+      answer: "Sign in, open your account, and choose Returns. The API accepts return requests for delivered and paid order items.",
+    },
+    {
+      title: "How do I update my account details?",
+      answer: "Open My account and choose Profile to review or edit the details available to your account.",
+    },
+    {
+      title: "I cannot sign in. What should I try?",
+      answer: "Check that you are using the email and password for the right account, then use Forgot Password to reset your password.",
+    },
+  ];
+
+  return (
+    <section className="portal-card help-center" aria-labelledby="help-center-title">
+      <h2 id="help-center-title">How can we help?</h2>
+      <p className="portal-muted">Quick answers for your Street Runway account and orders.</p>
+      <div className="help-center-topics">
+        {topics.map((topic) => (
+          <details key={topic.title}>
+            <summary>{topic.title}</summary>
+            <p>{topic.answer}</p>
+          </details>
+        ))}
+      </div>
+      <div className="help-center-links">
+        <Link className="portal-primary" to="/portal/$page" params={{ page: "orders" }}>
+          View your orders
+        </Link>
+        <Link className="portal-secondary" to="/portal/$page" params={{ page: "account" }}>
+          Open your account
+        </Link>
+      </div>
+    </section>
   );
 }
 
@@ -235,6 +355,8 @@ function Register({
   return (
     <section className="portal-card account-card">
       <form className="portal-form" onSubmit={submit}>
+        <h1>Create account</h1>
+        <p className="auth-form-intro">Join StreetRunway to save your details and shop independent labels.</p>
         <Field label="First name" name="first_name" required />
         <Field label="Last name" name="last_name" required />
         <Field label="Email" name="email" type="email" required />
@@ -244,6 +366,7 @@ function Register({
         <button disabled={busy} className="portal-primary">
           {busy ? "Creating…" : "Create account"}
         </button>
+        <p className="auth-form-switch">Already have an account? <Link to="/portal/$page" params={{ page: "login" }}>Sign in</Link></p>
       </form>
     </section>
   );
@@ -1464,7 +1587,10 @@ function AddressForm({
     }
   };
   const form = (
-    <form className="portal-form" onSubmit={submit}>
+    <form
+      className={`portal-form address-form${compact ? " address-form-compact" : ""}`}
+      onSubmit={submit}
+    >
       {[
         "label",
         "full_name",
@@ -1484,13 +1610,13 @@ function AddressForm({
           required={!["address_line2", "landmark"].includes(name)}
         />
       ))}
-      <label>
+      <label className="address-default-field">
         <input type="checkbox" name="is_default" value="1" /> Default address
       </label>
       <button className="portal-primary">Save address</button>
     </form>
   );
-  if (compact) return form;
+  if (compact) return <div className="account-address-popover">{form}</div>;
   return (
     <details className="portal-card">
       <summary>Add address</summary>
@@ -1507,7 +1633,7 @@ function ReturnForm({ inform }: { inform: (s: string) => void }) {
         order_item_id: Number(d.get("order_item_id")),
         reason: String(d.get("reason")),
       });
-      inform(`Return requested: ${json(unwrap(result))}`);
+      inform("Return request submitted.");
     } catch (error) {
       inform(error instanceof Error ? error.message : "Return request failed.");
     }
@@ -1658,7 +1784,10 @@ function DataView({ value }: { value: unknown }) {
   if (value == null) return <p className="portal-muted">No data loaded.</p>;
   const rows = rowsFrom(value);
   if (rows.length) {
-    const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))].slice(0, 10);
+    const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))]
+      .filter((key) => rows.some((row) => row[key] != null && row[key] !== ""))
+      .slice(0, 10);
+    if (!keys.length) return <p className="portal-muted">No details available.</p>;
     return (
       <div className="table-scroll">
         <table>
@@ -1682,7 +1811,22 @@ function DataView({ value }: { value: unknown }) {
       </div>
     );
   }
-  return <pre className="api-json">{json(value)}</pre>;
+  if (typeof value === "object" && !Array.isArray(value)) {
+    const details = Object.entries(value as Row).filter(([, item]) => item != null);
+    if (details.length) {
+      return (
+        <dl className="api-details-grid">
+          {details.map(([key, item]) => (
+            <div key={key}>
+              <dt>{key.replaceAll("_", " ")}</dt>
+              <dd>{display(item)}</dd>
+            </div>
+          ))}
+        </dl>
+      );
+    }
+  }
+  return <p className="portal-muted">No details available.</p>;
 }
 function OperationPanel({
   inform,

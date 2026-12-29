@@ -2,7 +2,10 @@
 const configuredOrigin = (
   (import.meta.env["VITE_API_URL"] as string | undefined) || "https://street-runway-api.onrender.com"
 ).replace(/\/$/, "");
-const baseUrl = configuredOrigin ? `${new URL(configuredOrigin).origin}/api/v1` : undefined;
+const apiOrigin = configuredOrigin ? new URL(configuredOrigin).origin : "";
+const baseUrl = apiOrigin
+  ? `${import.meta.env.DEV && typeof window !== "undefined" ? "" : apiOrigin}/api/v1`
+  : undefined;
 const PANEL_KEY = "modora-api-panel";
 export type Panel = "website" | "vendor" | "admin";
 
