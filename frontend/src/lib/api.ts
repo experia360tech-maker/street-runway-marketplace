@@ -1,8 +1,7 @@
 /** API v1 client. Set VITE_API_URL to the deployment origin, without /api/v1. */
-const configuredOrigin = (import.meta.env["VITE_API_URL"] as string | undefined)?.replace(
-  /\/$/,
-  "",
-);
+const configuredOrigin = (
+  (import.meta.env["VITE_API_URL"] as string | undefined) || "https://street-runway-api.onrender.com"
+).replace(/\/$/, "");
 const baseUrl = configuredOrigin ? `${new URL(configuredOrigin).origin}/api/v1` : undefined;
 const PANEL_KEY = "modora-api-panel";
 export type Panel = "website" | "vendor" | "admin";
@@ -51,7 +50,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   if (options.body && !(options.body instanceof FormData) && typeof options.body === "string")
     headers.set("Content-Type", "application/json");
   const timeout = new AbortController();
-  const timeoutId = options.signal ? undefined : setTimeout(() => timeout.abort(), 20000);
+  const timeoutId = options.signal ? undefined : setTimeout(() => timeout.abort(), 60000);
   let response: Response;
   try {
     const requestUrl = /^https?:\/\//i.test(path) ? path : `${baseUrl}/${path.replace(/^\//, "")}`;
@@ -64,7 +63,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
       credentials: "omit",
     });
   } catch (error) {
-    if (timeout.signal.aborted) throw new Error("The API did not respond within 20 seconds.");
+    if (timeout.signal.aborted) throw new Error("The API did not respond within 60 seconds.");
     if (error instanceof TypeError)
       throw new Error("Could not reach the marketplace API. Check the API URL and CORS settings.");
     throw error;
