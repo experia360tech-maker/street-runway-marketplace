@@ -3,7 +3,15 @@ const configuredOrigin = (import.meta.env["VITE_API_URL"] as string | undefined)
   /\/$/,
   "",
 );
-const baseUrl = configuredOrigin ? `${new URL(configuredOrigin).origin}/api/v1` : undefined;
+const usesLocalDevProxy =
+  import.meta.env.DEV &&
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+const baseUrl = usesLocalDevProxy
+  ? "/api/v1"
+  : configuredOrigin
+    ? `${new URL(configuredOrigin).origin}/api/v1`
+    : undefined;
 const PANEL_KEY = "modora-api-panel";
 export type Panel = "website" | "vendor" | "admin";
 
@@ -79,15 +87,18 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
       ? await response.text()
       : await response.text();
   if (!response.ok) {
-    const message =
-      typeof payload === "object" &&
-      payload !== null &&
-      "message" in payload &&
-      typeof payload.message === "string"
-        ? payload.message
-        : `API request failed (${response.status})`;
+    const body =
+      typeof payload === "object" && payload !== null
+        ? (payload as Record<string, unknown>)
+        : undefined;
+    const messageKey = ["message", "error", "detail"].find(
+      (key) => typeof body?.[key] === "string",
+    );
+    const description = messageKey && body
+      ? String(body[messageKey])
+      : `API request failed (${response.status})`;
     if (response.status === 401) clearApiToken();
-    throw new ApiError(message, response.status, payload);
+    throw new ApiError(description, response.status, payload);
   }
   return payload as T;
 }

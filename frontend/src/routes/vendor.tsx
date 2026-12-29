@@ -6,13 +6,5 @@ export const Route = createFileRoute("/vendor")({
 });
 
 function VendorSignIn() {
-  return (
-    <main className="portal-page">
-      <div className="portal-wrap">
-        <div className="portal-kicker">STREET RUNWAY / VENDOR</div>
-        <h1>Vendor access</h1>
-        <PanelLogin panel="vendor" />
-      </div>
-    </main>
-  );
+  return <PanelLogin panel="vendor" />;
 }

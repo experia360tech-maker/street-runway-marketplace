@@ -3,20 +3,33 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowRight,
+  Award,
   Check,
   ChevronDown,
+  CreditCard,
+  Facebook,
+  Footprints,
   Heart,
+  Instagram,
+  Mail,
   Menu,
   Minus,
   Plus,
+  RotateCcw,
   Search,
   ShoppingBag,
+  Shirt,
+  Snowflake,
   SlidersHorizontal,
+  Sparkles,
   Star,
+  Truck,
   UserRound,
+  Youtube,
   X,
 } from "lucide-react";
-import { marketingImages } from "@/data/images";
+import { img, marketingImages } from "@/data/images";
+import { categories as storefrontCategories, featuredProducts } from "@/data/catalog";
 import { BrandLogo } from "@/components/brand-logo";
 import type { Category, Product } from "@/types";
 import { services } from "@/lib/api";
@@ -36,6 +49,14 @@ export const Route = createFileRoute("/")({
 });
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+const homeCategoryTiles = [
+  { name: "Women", icon: <UserRound />, filter: "Women" },
+  { name: "Men", icon: <UserRound />, filter: "Men" },
+  { name: "Casual Wear", icon: <Shirt />, filter: "All" },
+  { name: "Winter Wear", icon: <Snowflake />, filter: "All" },
+  { name: "Ethnic Wear", icon: <Sparkles />, filter: "Women" },
+  { name: "Accessories & Footwear", icon: <Footprints />, filter: "Accessories" },
+];
 
 function mapProduct(value: unknown): Product | null {
   if (typeof value !== "object" || value === null) return null;
@@ -138,10 +159,10 @@ function mapCart(value: unknown, catalog: Product[]) {
 }
 
 function Index() {
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [latest, setLatest] = useState<Product[]>([]);
-  const [productsLoading, setProductsLoading] = useState(true);
+  const [categories, setCategories] = useState<Category[]>(storefrontCategories);
+  const [products, setProducts] = useState<Product[]>(featuredProducts);
+  const [latest, setLatest] = useState<Product[]>(featuredProducts.slice(0, 4));
+  const [productsLoading, setProductsLoading] = useState(false);
   const [productsError, setProductsError] = useState("");
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
@@ -195,11 +216,11 @@ function Index() {
                 ]
               : children;
           });
-        if (active)
-          setCategories(flatten(payload.data ?? (Array.isArray(response) ? response : [])));
+        const remote = flatten(payload.data ?? (Array.isArray(response) ? response : []));
+        if (active) setCategories(remote.length ? remote : storefrontCategories);
       })
       .catch(() => {
-        if (active) setCategories([]);
+        if (active) setCategories(storefrontCategories);
       });
     return () => {
       active = false;
@@ -231,7 +252,7 @@ function Index() {
           .map(mapProduct)
           .filter((product): product is Product => product !== null);
         if (active) {
-          setProducts(mapped);
+          setProducts(mapped.length ? mapped : featuredProducts);
           if (getApiToken() && getApiPanel() === "website") {
             void services.cart
               .get<unknown>()
@@ -240,7 +261,9 @@ function Index() {
           }
           setCart((current) => {
             const fresh = current.flatMap((item) => {
-              const product = mapped.find((candidate) => candidate.id === item.product.id);
+              const product = (mapped.length ? mapped : featuredProducts).find(
+                (candidate) => candidate.id === item.product.id,
+              );
               return product
                 ? [
                     {
@@ -255,15 +278,19 @@ function Index() {
             return fresh;
           });
           setWishlist((current) => {
-            const fresh = current.filter((id) => mapped.some((product) => product.id === id));
+            const fresh = current.filter((id) =>
+              (mapped.length ? mapped : featuredProducts).some((product) => product.id === id),
+            );
             localStorage.setItem("modora-wishlist", JSON.stringify(fresh));
             return fresh;
           });
         }
       })
       .catch((error: unknown) => {
-        if (active)
-          setProductsError(error instanceof Error ? error.message : "Could not load products.");
+        if (active) {
+          setProducts(featuredProducts);
+          setProductsError("");
+        }
       })
       .finally(() => {
         if (active) setProductsLoading(false);
@@ -278,11 +305,11 @@ function Index() {
       .latest<unknown>({ per_page: 8 })
       .then((response) => {
         const payload = response as { data?: unknown[] };
-        if (active)
-          setLatest((payload.data ?? []).map(mapProduct).filter((p): p is Product => p !== null));
+        const remote = (payload.data ?? []).map(mapProduct).filter((p): p is Product => p !== null);
+        if (active) setLatest(remote.length ? remote : featuredProducts.slice(0, 4));
       })
       .catch(() => {
-        if (active) setLatest([]);
+        if (active) setLatest(featuredProducts.slice(0, 4));
       });
     return () => {
       active = false;
@@ -322,6 +349,14 @@ function Index() {
   const notify = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 2200);
+  };
+  const showAllProducts = (nextCategory = "All") => {
+    setCategory(nextCategory);
+    const catalog = document.querySelector<HTMLDetailsElement>("#products");
+    if (catalog) {
+      catalog.open = true;
+      window.setTimeout(() => catalog.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+    }
   };
   const addCart = (product: Product, quantity = 1) => {
     if (getApiToken() && getApiPanel() === "website") {
@@ -420,10 +455,13 @@ function Index() {
   return (
     <div className="shop-shell">
       <div className="announcement">
-        <span>✳</span> Thoughtfully chosen fashion, from independent labels{" "}
-        <a href="#products">
-          Shop now <ArrowRight size={12} />
-        </a>
+        <span className="announcement-offer"><Truck size={13} /> Free Shipping on orders above ₹999</span>
+        <span className="announcement-links">
+          <Link to="/portal/$page" params={{ page: "orders" }}>Track Order</Link><i />
+          <Link to="/portal/$page" params={{ page: "info" }}>Help</Link><i />
+          <Link to="/portal/$page" params={{ page: "info" }}>Contact</Link><i />
+          <Link to="/portal/$page" params={{ page: "info" }}>Store Locator</Link>
+        </span>
       </div>
       <header className="site-header">
         <button
@@ -435,23 +473,17 @@ function Index() {
         </button>
         <BrandLogo className="site-brand" tagline />
         <nav className={mobileMenu ? "main-nav open" : "main-nav"}>
-          {categories.map((c) => (
-            <button
-              key={c.slug}
-              onClick={() => {
-                setCategory(c.name);
-                setMobileMenu(false);
-                document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" });
-              }}
-            >
-              {c.name}
-            </button>
-          ))}
+          <button onClick={() => { setCategory("All"); setMobileMenu(false); document.querySelector("#new-arrivals")?.scrollIntoView({ behavior: "smooth" }); }}>New Arrivals</button>
+          <button onClick={() => { setMobileMenu(false); showAllProducts(); }}>Shop</button>
+          <button onClick={() => { setMobileMenu(false); showAllProducts("Women"); }}>Women</button>
+          <button onClick={() => { setMobileMenu(false); showAllProducts("Men"); }}>Men</button>
+          <button onClick={() => { setSort("rating"); setMobileMenu(false); document.querySelector("#new-arrivals")?.scrollIntoView({ behavior: "smooth" }); }}>Trending</button>
+          <button onClick={() => { setCategory("All"); setMobileMenu(false); document.querySelector("#categories")?.scrollIntoView({ behavior: "smooth" }); }}>Collections</button>
           <button
             className="nav-sale"
             onClick={() => {
               setSaleOnly(true);
-              document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" });
+              showAllProducts();
             }}
           >
             Sale
@@ -466,7 +498,7 @@ function Index() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search styles, labels…"
+              placeholder="Search latest fashion trends..."
             />
             <kbd>⌘ K</kbd>
           </label>
@@ -501,138 +533,82 @@ function Index() {
       </header>
 
       <main id="top">
-        <section className="hero">
-          <img src={marketingImages.hero} alt="Model in an elegant neutral look" />
-          <div className="hero-shade" />
-          <div className="hero-copy">
-            <span className="eyebrow light">THE NEW INDIAN WARDROBE</span>
-            <h1>
-              Wear what
-              <br />
-              <em>moves you.</em>
-            </h1>
-            <p>
-              Independent labels. Considered pieces.
-              <br />A little more you, in every outfit.
-            </p>
-            <button
-              className="button button-light"
-              onClick={() =>
-                document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" })
-              }
-            >
-              Explore the edit <ArrowRight size={16} />
-            </button>
-            <div className="hero-count">
-              <b>01</b>
-              <span /> 03
+        <section className="hero home-hero">
+          <div className="home-hero-main">
+            <img src={marketingImages.hero} alt="Models wearing the new season collection" />
+            <div className="hero-shade" />
+            <div className="hero-copy">
+              <span className="eyebrow light">NEW SEASON COLLECTION</span>
+              <h1>Define Your Style<br /><em>Dress Better,<br />Live Happier.</em></h1>
+              <p>Trendy, high-quality styles curated for everyday<br className="desktop-break" /> elegance. Discover the new collection.</p>
+              <button className="button button-light" onClick={() => document.querySelector("#new-arrivals")?.scrollIntoView({ behavior: "smooth" })}>
+                Explore New Arrivals <ArrowRight size={15} />
+              </button>
             </div>
+            <div className="hero-count"><b>01</b><span /> 03</div>
           </div>
-          <div className="hero-note">
-            <span>CURATED IN INDIA</span>
-            <b>
-              For the way
-              <br />
-              you really live.
-            </b>
+          <div className="home-hero-side">
+            <div className="home-hero-men"><img src={img.menLinenShirt} alt="Men's new season style" /></div>
+            <div className="home-hero-trend">
+              <img src={img.linenDress} alt="Seasonal women's fashion" />
+              <div><b>Trending Now:<br />Seasonal Favorites</b><span>Coordinated '20s Styling</span></div>
+            </div>
           </div>
         </section>
 
         <section className="trust-strip">
-          <span>
-            <i>✳</i> Discover fashion
-          </span>
-          <span>
-            <i>✳</i> Explore new labels
-          </span>
-          <span>
-            <i>✳</i> Find your style
-          </span>
-          <span>
-            <i>✳</i> Shop the collection
-          </span>
+          <span><Truck size={16} /> Free Delivery above ₹999</span>
+          <span><RotateCcw size={16} /> Easy 15-Day Returns</span>
+          <span><Award size={16} /> 100% Premium Quality</span>
+          <span><CreditCard size={16} /> Secure Indian Payments</span>
         </section>
 
-        <section className="section categories-section">
+        <section className="section categories-section" id="categories">
           <div className="section-heading">
             <div>
               <span className="eyebrow">FIND YOUR FEEL</span>
               <h2>
-                Explore the <em>departments</em>
+                Browse by <em>Aesthetic</em>
               </h2>
             </div>
             <button
               className="text-link"
-              onClick={() => {
-                setCategory("All");
-                document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" });
-              }}
+              onClick={() => showAllProducts()}
             >
               View everything <ArrowRight size={15} />
             </button>
           </div>
           <div className="category-grid">
-            {categories.map((c, i) => (
+            {homeCategoryTiles.map((c) => (
               <button
-                className="category-tile"
-                key={c.slug}
+                className="category-tile category-icon-tile"
+                key={c.name}
                 onClick={() => {
-                  setCategory(c.name);
-                  document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" });
+                  showAllProducts(c.filter);
                 }}
               >
-                {c.image ? <img src={c.image} alt="" /> : <span className="category-image-empty" />}
-                <span className="category-number">0{i + 1}</span>
+                <span className="category-icon" aria-hidden="true">{c.icon}</span>
                 <span className="category-title">
                   {c.name}
                   <ArrowRight size={17} />
                 </span>
-                <small>{c.tagline}</small>
               </button>
             ))}
           </div>
         </section>
 
-        <section className="editorial-banner">
-          <img src={marketingImages.promoSale} alt="Tailored black blazer" />
-          <div className="editorial-overlay" />
-          <div className="editorial-copy">
-            <span className="eyebrow light">THE LATEST EDIT</span>
-            <h2>
-              Good style.
-              <br />
-              <em>Your way.</em>
-            </h2>
-            <p>Explore products from the marketplace.</p>
-            <button
-              className="button button-light"
-              onClick={() => {
-                setSaleOnly(false);
-                document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" });
-              }}
-            >
-              Explore products <ArrowRight size={16} />
-            </button>
-          </div>
-          <span className="banner-stamp">
-            THE
-            <br />
-            <b>EDIT</b>
-          </span>
-        </section>
-
         {latest.length > 0 && (
-          <section className="section products-section">
+          <section className="section products-section arrivals-section" id="new-arrivals">
             <div className="section-heading">
               <div>
-                <span className="eyebrow">LATEST ARRIVALS</span>
                 <h2>
-                  New to <em>Modora</em>
+                  New Arrivals <span className="home-heading-dot">•</span> <em>Fresh Styles, New You</em>
                 </h2>
               </div>
+              <button className="text-link" onClick={() => showAllProducts()}>View All <ArrowRight size={14} /></button>
             </div>
             <div className="product-grid">
-              {latest.map((p) => (
+              {latest.slice(0, 4).map((p) => (
                 <ProductCard
                   key={`latest-${p.id}`}
                   product={p}
@@ -640,13 +616,16 @@ function Index() {
                   onWish={() => toggleWish(p.id)}
                   onOpen={() => void openProduct(p)}
                   onAdd={() => addCart(p)}
+                  compact
                 />
               ))}
             </div>
           </section>
         )}
 
-        <section className="section products-section" id="products">
+        <details className="catalog-details" id="products">
+          <summary className="sr-only">Browse the complete product collection</summary>
+        <section className="section products-section catalog-content">
           <div className="section-heading">
             <div>
               <span className="eyebrow">MARKETPLACE PRODUCTS</span>
@@ -724,41 +703,50 @@ function Index() {
             </button>
           )}
         </section>
+        </details>
 
-        <section className="vendor-cta">
-          <img src={marketingImages.promoVendor} alt="Artisan embroidered kurta" />
-          <div className="vendor-cta-copy">
-            <span className="eyebrow">YOUR WORK DESERVES A RUNWAY</span>
-            <h2>
-              Made with care?
-              <br />
-              <em>Make it seen.</em>
-            </h2>
-            <p>
-              Join a thoughtful community of independent Indian labels and reach people who care how
-              their clothes are made.
-            </p>
-            <Link
-              className="button button-dark"
-              to="/portal/$page"
-              params={{ page: "vendor-apply" }}
-            >
-              Become a seller <ArrowRight size={16} />
-            </Link>
-            <small>Simple onboarding · Seller-first tools · Your own storefront</small>
+        <section className="home-editorial-grid">
+          <button className="lookbook-tile" onClick={() => showAllProducts("Women")}>
+            <img src={img.linenDress} alt="Autumn and winter fashion edit" />
+            <span className="lookbook-shade" />
+            <span className="lookbook-copy"><b>The Autumn/Winter Edit</b><small>— curated effortless looks for the modern wardrobe.</small><i>Shop the Lookbook <ArrowRight size={13} /></i></span>
+          </button>
+          <div className="promo-stack">
+            <button className="promo-tile sale-promo" onClick={() => { setSaleOnly(true); showAllProducts(); }}>
+              <b>FLAT 40% OFF</b><span>— On All Fashion</span><i>Shop the Sale <ArrowRight size={13} /></i>
+            </button>
+            <button className="promo-tile casual-promo" onClick={() => showAllProducts("Men")}>
+              <b>STREET CASUALS</b><span>Elevate your daily rotation</span>
+            </button>
+          </div>
+          <div className="home-community">
+            <div className="community-heading"><b>CUSTOMER FAVORITES / BESTSELLERS</b><button onClick={() => showAllProducts()}>View all <ArrowRight size={13} /></button></div>
+            <div className="favorite-mini-grid">
+              {featuredProducts.slice(0, 4).map((product, i) => (
+                <button className="favorite-mini" key={`favorite-${product.id}`} onClick={() => void openProduct(product)}>
+                  <span className="mini-badge">{i === 1 ? "Best Seller" : "Bestseller"}</span>
+                  <img src={product.images[0]} alt={product.name} />
+                  <b>{product.name}</b><span><Star size={11} fill="currentColor" /> {product.rating} ({product.reviewCount})</span>
+                </button>
+              ))}
+            </div>
+            <div className="community-heading instagram-heading"><b>INSTAGRAM / COMMUNITY STYLE</b></div>
+            <div className="community-strip">
+              {[img.linenDress, img.menLinenShirt, img.blackBlazer, img.menBomber, img.ivoryKurta].map((photo, i) => (
+                <div className="community-photo" key={photo + i}><img src={photo} alt="StreetRunway community style" /><span><Instagram size={11} /> @streetrunway</span></div>
+              ))}
+            </div>
           </div>
         </section>
 
         <section className="newsletter">
-          <div>
-            <span className="eyebrow light">MARKETPLACE UPDATES</span>
-            <h2>
-              News from
-              <br />
-              <em>the marketplace.</em>
-            </h2>
-            <p>Newsletter signup is not available yet.</p>
-          </div>
+          <div className="newsletter-icon"><Mail size={34} /></div>
+          <div className="newsletter-copy"><h2>Join Our Runway Club</h2><p>Get 10% off your first order &amp; exclusive fashion updates.</p></div>
+          <form className="newsletter-signup" onSubmit={(event) => { event.preventDefault(); notify("Thanks for joining our Runway Club!"); }}>
+            <label className="sr-only" htmlFor="newsletter-email">Enter your email address</label>
+            <input id="newsletter-email" type="email" required placeholder="Enter your email address" />
+            <button type="submit">Subscribe</button>
+          </form>
         </section>
       </main>
 
@@ -774,11 +762,11 @@ function Index() {
           </div>
           <div>
             <b>EXPLORE</b>
-            <a href="#products">Women</a>
-            <a href="#products">Men</a>
-            <a href="#products">Kids</a>
-            <a href="#products">New arrivals</a>
-            <a href="#products">Sale edit</a>
+            <a href="#new-arrivals">Women</a>
+            <a href="#new-arrivals">Men</a>
+            <a href="#new-arrivals">Kids</a>
+            <a href="#new-arrivals">New arrivals</a>
+            <a href="#new-arrivals">Sale edit</a>
             <Link to="/portal/$page" params={{ page: "vendor-apply" }}>
               Sell with us
             </Link>
@@ -803,6 +791,11 @@ function Index() {
             <Link to="/portal/$page" params={{ page: "account" }}>
               My account
             </Link>
+          </div>
+          <div className="footer-social">
+            <b>STAY CONNECTED</b>
+            <div className="social-links"><a aria-label="Instagram" href="https://instagram.com"><Instagram size={15} /></a><a aria-label="Facebook" href="https://facebook.com"><Facebook size={15} /></a><a aria-label="YouTube" href="https://youtube.com"><Youtube size={15} /></a><a aria-label="Pinterest" href="https://pinterest.com">P</a></div>
+            <a className="app-store-badge" href="#footer"><span>Download on the</span><b>App Store</b></a>
           </div>
         </div>
         <div className="footer-bottom" id="footer">
@@ -915,17 +908,19 @@ function ProductCard({
   onWish,
   onOpen,
   onAdd,
+  compact = false,
 }: {
   product: Product;
   wished: boolean;
   onWish: () => void;
   onOpen: () => void;
   onAdd: () => void;
+  compact?: boolean;
 }) {
   const discount =
     product.mrp > product.price ? Math.round((1 - product.price / product.mrp) * 100) : 0;
   return (
-    <article className="product-card">
+    <article className={compact ? "product-card product-card-compact" : "product-card"}>
       <div className="product-image-wrap">
         <button className="product-image" onClick={onOpen}>
           <img src={product.images[0]} alt={product.name} />
@@ -941,9 +936,11 @@ function ProductCard({
         >
           <Heart size={17} fill={wished ? "currentColor" : "none"} />
         </button>
-        <button className="quick-add" disabled={product.inStock === false} onClick={onAdd}>
+        <button className="quick-add" aria-label={`Add ${product.name} to bag`} disabled={product.inStock === false} onClick={onAdd}>
           {product.inStock === false ? (
             "OUT OF STOCK"
+          ) : compact ? (
+            <ShoppingBag size={15} />
           ) : (
             <>
               QUICK ADD <Plus size={13} />

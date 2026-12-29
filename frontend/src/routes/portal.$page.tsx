@@ -122,6 +122,7 @@ function Portal() {
         info: "Information",
       } as Record<string, string>
     )[page] || "Marketplace";
+  if (page === "login") return <PanelLogin panel="website" onSuccess={authSuccess} />;
   return (
     <main className="portal-page">
       <header className="portal-top">
@@ -133,7 +134,6 @@ function Portal() {
       <div className="portal-wrap">
         <div className="portal-kicker">MODORA / {page.replaceAll("-", " ").toUpperCase()}</div>
         <h1>{title}</h1>
-        {page === "login" && <PanelLogin panel="website" onSuccess={authSuccess} />}
         {page === "register" && <Register onSuccess={authSuccess} inform={inform} />}
         {page === "vendor-apply" && <VendorRegister onSuccess={authSuccess} inform={inform} />}
         {page === "forgot-password" && <PasswordReset inform={inform} />}
@@ -1365,7 +1365,7 @@ function CheckoutArea({ inform }: { inform: (s: string) => void }) {
       .catch(() => undefined);
   };
   return (
-    <section className="portal-card">
+    <section className="portal-card checkout-card">
       <h2>Checkout</h2>
       {error && <p className="portal-error">{error}</p>}
       {placed ? (
@@ -1381,7 +1381,7 @@ function CheckoutArea({ inform }: { inform: (s: string) => void }) {
           <h3>Cart</h3>
           <DataView value={cart} />
           {addresses.length === 0 && <AddressForm onSaved={addressSaved} />}
-          <form className="portal-form" onSubmit={place}>
+          <form className="portal-form checkout-form" onSubmit={place}>
             <label>
               Delivery address
               <select

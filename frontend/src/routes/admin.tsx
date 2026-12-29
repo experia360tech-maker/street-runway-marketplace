@@ -6,13 +6,5 @@ export const Route = createFileRoute("/admin")({
 });
 
 function AdminSignIn() {
-  return (
-    <main className="portal-page">
-      <div className="portal-wrap">
-        <div className="portal-kicker">STREET RUNWAY / ADMIN</div>
-        <h1>Admin access</h1>
-        <PanelLogin panel="admin" />
-      </div>
-    </main>
-  );
+  return <PanelLogin panel="admin" />;
 }
