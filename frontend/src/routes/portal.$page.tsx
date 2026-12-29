@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -31,6 +31,7 @@ import {
 } from "@/lib/api";
 import { AdminActions, VendorActions } from "@/components/portal/WorkspaceActions";
 import { BrandLogo } from "@/components/brand-logo";
+import { PanelLogin } from "@/components/portal/PanelLogin";
 
 export const Route = createFileRoute("/portal/$page")({ component: Portal });
 type Row = Record<string, unknown>;
@@ -61,9 +62,12 @@ function Portal() {
   const { page } = useParams({ from: "/portal/$page" });
   const [user, setUser] = useState<Row | null>(() => {
     try {
-      return typeof window === "undefined"
-        ? null
-        : JSON.parse(localStorage.getItem("modora-user") || "null");
+      if (typeof window === "undefined") return null;
+      if (!getApiToken()) {
+        localStorage.removeItem("modora-user");
+        return null;
+      }
+      return JSON.parse(localStorage.getItem("modora-user") || "null");
     } catch {
       return null;
     }
@@ -129,7 +133,7 @@ function Portal() {
       <div className="portal-wrap">
         <div className="portal-kicker">MODORA / {page.replaceAll("-", " ").toUpperCase()}</div>
         <h1>{title}</h1>
-        {page === "login" && <Login onSuccess={authSuccess} inform={inform} />}
+        {page === "login" && <PanelLogin panel="website" onSuccess={authSuccess} />}
         {page === "register" && <Register onSuccess={authSuccess} inform={inform} />}
         {page === "vendor-apply" && <VendorRegister onSuccess={authSuccess} inform={inform} />}
         {page === "forgot-password" && <PasswordReset inform={inform} />}
@@ -181,12 +185,6 @@ function Portal() {
           <Link to="/portal/$page" params={{ page: "vendor-apply" }}>
             Sell with us
           </Link>
-          <Link to="/portal/$page" params={{ page: "vendor" }}>
-            Vendor
-          </Link>
-          <Link to="/portal/$page" params={{ page: "admin" }}>
-            Admin
-          </Link>
         </nav>
       </div>
       {notice && (
@@ -199,57 +197,6 @@ function Portal() {
   );
 }
 
-function Login({
-  onSuccess,
-  inform,
-}: {
-  onSuccess: (user: Row, token: string, panel: Panel) => void;
-  inform: (s: string) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setBusy(true);
-    const data = new FormData(e.currentTarget);
-    const panel = String(data.get("panel")) as Panel;
-    try {
-      const result = await services.auth.login<{ token: string; user: Row }>({
-        email: String(data.get("email")),
-        password: String(data.get("password")),
-        panel,
-      });
-      onSuccess(result.user, result.token, panel);
-      inform("Signed in successfully.");
-    } catch (error) {
-      inform(error instanceof Error ? error.message : "Sign in failed.");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="portal-card account-card">
-      <form className="portal-form" onSubmit={submit}>
-        <label>
-          Panel
-          <select name="panel">
-            <option value="website">Website customer</option>
-            <option value="vendor">Vendor</option>
-            <option value="admin">Super admin</option>
-          </select>
-        </label>
-        <Field label="Email" name="email" type="email" required />
-        <Field label="Password" name="password" type="password" required />
-        <button disabled={busy} className="portal-primary">
-          {busy ? "Signing in…" : "Sign in"}
-          <ArrowRight size={15} />
-        </button>
-        <Link className="portal-text-link" to="/portal/$page" params={{ page: "forgot-password" }}>
-          Forgot password?
-        </Link>
-      </form>
-    </section>
-  );
-}
 function Register({
   onSuccess,
   inform,
@@ -714,7 +661,7 @@ function WorkspaceGate({ panel, children }: { panel: "admin" | "vendor"; childre
         {state === "checking" ? "Verifying your account with the marketplace API…" : message}
       </p>
       {state !== "checking" && (
-        <Link className="portal-primary" to="/portal/$page" params={{ page: "login" }}>
+        <Link className="portal-primary" to={panel === "admin" ? "/admin" : "/vendor"}>
           Sign in with the correct account
         </Link>
       )}
@@ -780,6 +727,13 @@ function CustomerArea({
   inform: (s: string) => void;
   onLogout: () => void;
 }) {
+  const [authState, setAuthState] = useState<
+    "checking" | "signed-in" | "signed-out" | "unavailable"
+  >("checking");
+  const [authError, setAuthError] = useState("");
+  const [authAttempt, setAuthAttempt] = useState(0);
+  const onLogoutRef = useRef(onLogout);
+  onLogoutRef.current = onLogout;
   const [tab, setTab] = useState(
     page === "orders" ? "Orders" : page === "wishlist" ? "Wishlist" : "Profile",
   );
@@ -792,19 +746,65 @@ function CustomerArea({
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
+    let active = true;
+    setAuthState("checking");
+    setAuthError("");
+    if (!isApiConfigured()) {
+      setAuthError("The marketplace API URL is not configured for this site.");
+      setAuthState("unavailable");
+      return () => {
+        active = false;
+      };
+    }
+    if (!getApiToken() || getApiPanel() !== "website") {
+      setAuthState("signed-out");
+      return () => {
+        active = false;
+      };
+    }
+    services.auth
+      .me<unknown>()
+      .then((result) => {
+        if (!active) return;
+        const current = unwrap<Row>(result);
+        if (String(current["role"] ?? "") !== "customer") {
+          setAuthState("signed-out");
+          setAuthError("Sign in with a customer account to view this page.");
+          return;
+        }
+        setProfile(current);
+        setAuthState("signed-in");
+      })
+      .catch((reason: unknown) => {
+        if (!active) return;
+        if (reason instanceof ApiError && reason.status === 401) {
+          onLogoutRef.current();
+          setAuthState("signed-out");
+          setAuthError("Your session has ended. Sign in again to continue.");
+        } else {
+          setAuthState("unavailable");
+          setAuthError(
+            reason instanceof Error ? reason.message : "Could not reach the marketplace API.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [authAttempt]);
+  useEffect(() => {
     setTab(page === "orders" ? "Orders" : page === "wishlist" ? "Wishlist" : "Profile");
   }, [page]);
   const load = useCallback(async () => {
+    if (authState !== "signed-in") return;
     setLoading(true);
     setError("");
     try {
       if (tab === "Profile") {
-        const [me, addressResult, orderResult] = await Promise.all([
-          services.auth.me(),
+        const [addressResult, orderResult] = await Promise.all([
           services.addresses.list(),
           services.orders.list(),
         ]);
-        setProfile(unwrap<Row>(me));
         setAddresses(rowsFrom(addressResult));
         setRecentOrders(rowsFrom(orderResult).slice(0, 3));
         return;
@@ -830,11 +830,17 @@ function CustomerArea({
       setData(value);
       if (tab === "Addresses") setAddresses(rowsFrom(value));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load account data.");
+      if (e instanceof ApiError && e.status === 401) {
+        onLogoutRef.current();
+        setAuthState("signed-out");
+        setAuthError("Your session has ended. Sign in again to continue.");
+      } else {
+        setError(e instanceof Error ? e.message : "Could not load account data.");
+      }
     } finally {
       setLoading(false);
     }
-  }, [tab]);
+  }, [authState, tab]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -903,6 +909,48 @@ function CustomerArea({
         Recommendations: "recommendations",
       } as Record<string, string>
     )[tab] ?? "profile";
+  if (authState === "checking") {
+    return (
+      <section className="account-access-card" role="status">
+        <div className="account-access-spinner" />
+        <h2>Checking your account…</h2>
+        <p>Verifying your customer session with Street Runway.</p>
+      </section>
+    );
+  }
+  if (authState === "signed-out") {
+    return (
+      <section className="account-access-card">
+        <UserRound size={26} />
+        <h2>Sign in to your account</h2>
+        <p>{authError || "Your orders, addresses, and profile are available after you sign in."}</p>
+        <Link className="portal-primary" to="/portal/$page" params={{ page: "login" }}>
+          Sign in
+        </Link>
+        <Link className="account-access-register" to="/portal/$page" params={{ page: "register" }}>
+          Create an account
+        </Link>
+      </section>
+    );
+  }
+  if (authState === "unavailable") {
+    return (
+      <section className="account-access-card account-access-error">
+        <CircleHelp size={26} />
+        <h2>We couldn’t load your account</h2>
+        <p>{authError}</p>
+        <button
+          className="portal-secondary"
+          onClick={() => setAuthAttempt((attempt) => attempt + 1)}
+        >
+          Try again
+        </button>
+        <Link className="account-access-register" to="/portal/$page" params={{ page: "login" }}>
+          Return to sign in
+        </Link>
+      </section>
+    );
+  }
   return (
     <div className="customer-layout">
       <aside className="account-sidebar">

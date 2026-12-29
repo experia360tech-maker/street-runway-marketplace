@@ -456,7 +456,7 @@ function Index() {
           >
             Sale
           </button>
-          <Link className="mobile-seller-login" to="/portal/$page" params={{ page: "login" }}>
+          <Link className="mobile-seller-login" to="/vendor">
             Seller sign in
           </Link>
         </nav>
@@ -473,14 +473,14 @@ function Index() {
           <Link className="seller-header-link" to="/portal/$page" params={{ page: "vendor-apply" }}>
             Sell with us
           </Link>
-          <Link className="seller-signin-link" to="/portal/$page" params={{ page: "login" }}>
+          <Link className="seller-signin-link" to="/vendor">
             Seller sign in
           </Link>
           <Link
             className="icon-button"
             aria-label="Account"
             to="/portal/$page"
-            params={{ page: "account" }}
+            params={{ page: getApiToken() && getApiPanel() === "website" ? "account" : "login" }}
           >
             <UserRound size={19} />
           </Link>

@@ -1823,6 +1823,45 @@
   font-size: 21px;
   margin: 0 0 16px;
 }
+.panel-login-card {
+  max-width: 480px;
+  padding: 28px;
+  border-radius: 10px;
+}
+.panel-login-heading h2 {
+  margin: 8px 0;
+  font: 400 28px var(--font-display);
+}
+.panel-login-heading p,
+.panel-login-foot {
+  color: #756e64;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.panel-login-input {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-left: 11px;
+  border: 1px solid #ded9d1;
+  border-radius: 6px;
+  color: #a85d43;
+  background: #fff;
+}
+.panel-login-input input:not([type="checkbox"]) {
+  border: 0;
+  outline: 0;
+}
+.panel-login-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 0;
+}
+.panel-login-foot a {
+  color: #a3472e;
+  font-weight: 700;
+}
 .portal-form {
   display: grid;
   gap: 20px;
