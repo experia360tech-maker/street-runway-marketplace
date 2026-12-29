@@ -1,91 +1,1711 @@
-import { createFileRoute, Link, useNavigate, useParams } from "@tanstack/react-router";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, BadgeCheck, Box, ChartNoAxesCombined, Check, ChevronRight, CircleHelp, ClipboardList, CreditCard, LayoutDashboard, Package, ShieldCheck, ShoppingBag, Store, Users, Wallet } from "lucide-react";
-import { products } from "@/data/products";
-import { vendors } from "@/data/catalog";
-import { ApiError, clearApiToken, getApiToken, isApiConfigured, services, setApiToken } from "@/lib/api";
-import type { VendorApplicationStatus } from "@/types";
+import { createFileRoute, Link, useParams } from "@tanstack/react-router";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CircleHelp,
+  Clock3,
+  Heart,
+  LogOut,
+  MapPin,
+  Package,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  Star,
+  UserRound,
+} from "lucide-react";
+import {
+  ApiError,
+  apiRequest,
+  clearApiToken,
+  getApiPanel,
+  getApiToken,
+  isApiConfigured,
+  setApiToken,
+  services,
+  type Panel,
+} from "@/lib/api";
+import { AdminActions, VendorActions } from "@/components/portal/WorkspaceActions";
+import { BrandLogo } from "@/components/brand-logo";
 
 export const Route = createFileRoute("/portal/$page")({ component: Portal });
+type Row = Record<string, unknown>;
+type Result<T = unknown> = { data?: T; links?: unknown; meta?: unknown } & Record<string, unknown>;
+const unwrap = <T,>(value: unknown): T =>
+  (value && typeof value === "object" && "data" in value
+    ? (value as { data: T }).data
+    : value) as T;
+const rowsFrom = (value: unknown): Row[] => {
+  const inner = unwrap<unknown>(value);
+  if (Array.isArray(inner))
+    return inner.filter((row): row is Row => Boolean(row) && typeof row === "object");
+  if (
+    inner &&
+    typeof inner === "object" &&
+    "data" in inner &&
+    Array.isArray((inner as Result).data)
+  )
+    return (inner as Result<Row[]>).data!;
+  return [];
+};
+const display = (value: unknown) =>
+  value == null ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
+const json = (value: unknown) => JSON.stringify(value, null, 2);
+const money = (value: unknown) => `₹${Number(value ?? 0).toLocaleString("en-IN")}`;
 
-type Application = { fullName:string; storeName:string; email:string; mobile:string; businessType:string; businessAddress:string; city:string; state:string; country:string; pincode:string; gstNumber:string; panNumber:string; description:string; categories:string[]; status:VendorApplicationStatus };
-type ApiApplication = { id:number; store_name:string; mobile:string; business_type:string; business_address:string; city:string; state:string; country:string; pincode:string; gst_number?:string|null; pan_number:string; description:string; categories:string[]; status:VendorApplicationStatus; applicant?:{name:string;email:string} };
-const fromApiApplication=(raw:ApiApplication, account?:{name?:string;email?:string}|null):Application=>({fullName:raw.applicant?.name||account?.name||"Seller",email:raw.applicant?.email||account?.email||"",storeName:raw.store_name,mobile:raw.mobile,businessType:raw.business_type,businessAddress:raw.business_address,city:raw.city,state:raw.state,country:raw.country,pincode:raw.pincode,gstNumber:raw.gst_number||"",panNumber:raw.pan_number,description:raw.description,categories:raw.categories||[],status:raw.status});
-const STORE_KEY="street-runway-vendor-application";
-const readApplication=():Application|null=>{try{return typeof window==="undefined"?null:JSON.parse(localStorage.getItem(STORE_KEY)||"null")}catch{return null}};
-const saveApplication=(app:Application)=>localStorage.setItem(STORE_KEY,JSON.stringify(app));
-const titleFor=(page:string)=>({"vendor-apply":"Become a seller",vendor:"Seller studio",admin:"Marketplace admin",store:"The Linen Edit",account:"Your account",login:"Sign in",register:"Create account",orders:"Your orders",wishlist:"Saved pieces",info:"Information & support"}[page]||"Fashion Marketplace");
-
-function Portal(){const {page}=useParams({from:"/portal/$page"});const navigate=useNavigate({from:"/portal/$page"});const [application,setApplication]=useState<Application|null>(null);const [notice,setNotice]=useState("");const [account,setAccount]=useState(()=>{try{return typeof window==="undefined"?null:JSON.parse(localStorage.getItem("street-runway-customer")||"null")}catch{return null}});const [tab,setTab]=useState("Overview");
- const inform=useCallback((message:string)=>{setNotice(message);window.setTimeout(()=>setNotice(""),3500)},[]);
- const refreshVendorStatus=useCallback(async()=>{if(!isApiConfigured()||!getApiToken()){setApplication(readApplication());return;}try{const result=await services.vendors.status<{data:ApiApplication}>();const next=fromApiApplication(result.data,account);setApplication(next);saveApplication(next);}catch(error){if(error instanceof ApiError&&error.status===404)setApplication(null);else inform(error instanceof Error?error.message:"Could not load your seller application.");}},[account,inform]);
- useEffect(()=>{void refreshVendorStatus();},[refreshVendorStatus]);
-  const submitApplication=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();const form=event.currentTarget;const f=new FormData(form);if(f.get("password")!==f.get("confirmPassword")){inform("Passwords do not match.");return;}if(!f.getAll("categories").length){inform("Select at least one product category.");return;}if(!isApiConfigured()){inform("Set VITE_API_BASE_URL and start Laravel before submitting an application.");return;}try{const email=String(f.get("email")).trim();let currentAccount=account;if(!getApiToken()||account?.email?.toLowerCase()!==email.toLowerCase()){const auth=await services.auth.register<{token:string;user:{name:string;email:string;role:string}}>({name:String(f.get("fullName")),email,password:String(f.get("password")),password_confirmation:String(f.get("confirmPassword"))});setApiToken(auth.token);currentAccount=auth.user;setAccount(auth.user);localStorage.setItem("street-runway-customer",JSON.stringify(auth.user));}const payload=new FormData();for(const key of ["mobile","business_type","business_address","city","state","country","pincode","gst_number","pan_number","description"]){const map:Record<string,string>={business_type:"businessType",business_address:"businessAddress",gst_number:"gstNumber",pan_number:"panNumber"};payload.append(key,String(f.get(map[key]||key)||""));}for(const category of f.getAll("categories"))payload.append("categories[]",String(category));for(const key of ["business_logo","gst_certificate","identity_proof"]){const file=f.get(key);if(file instanceof File&&file.size)payload.append(key,file);}payload.append("accept_terms","1");const result=await services.vendors.apply<{data:ApiApplication}>(payload);const saved=fromApiApplication(result.data,currentAccount);setApplication(saved);saveApplication(saved);inform("Your application was sent to the marketplace team for review.");}catch(error){inform(error instanceof Error?error.message:"Application submission failed.");}};
- const submitAccount=(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();const f=new FormData(e.currentTarget);const next={name:String(f.get("name")||"Fashion Customer"),email:String(f.get("email")),phone:String(f.get("phone")||"")};localStorage.setItem("street-runway-customer",JSON.stringify(next));setAccount(next);inform("Your profile has been saved.");};
-  const submitAuth=async(e:FormEvent<HTMLFormElement>)=>{
-    e.preventDefault();
-    if(!isApiConfigured()){inform("Set VITE_API_BASE_URL and start Laravel to sign in.");return;}
-    const f=new FormData(e.currentTarget);
-    type AuthResult={token:string;user:{name:string;email:string;role:string}};
-    try{
-      clearApiToken();
-      const payload=page==="register"
-        ?{name:String(f.get("name")),email:String(f.get("email")),password:String(f.get("password")),password_confirmation:String(f.get("password"))}
-        :{email:String(f.get("email")),password:String(f.get("password"))};
-      const result:AuthResult=page==="register"
-        ?await services.auth.register<AuthResult>(payload)
-        :await services.auth.login<AuthResult>(payload);
-      setApiToken(result.token);
-      let destination:"/portal/account"|"/portal/admin"|"/portal/vendor"="/portal/account";
-      if(page==="login"){
-        if(result.user.role==="admin")destination="/portal/admin";
-        else if(result.user.role==="vendor")destination="/portal/vendor";
-        else if(result.user.role==="customer"){
-          try{await services.vendors.status<{data:ApiApplication}>();destination="/portal/vendor";}
-          catch(error){if(!(error instanceof ApiError&&error.status===404))throw error;}
-        }
-      }
-      localStorage.setItem("street-runway-customer",JSON.stringify(result.user));
-      setAccount(result.user);
-      inform("Signed in successfully.");
-      if(page==="login")void navigate({to:destination});
-    }catch(error){inform(error instanceof Error?error.message:"Sign in failed.");}
+function Portal() {
+  const { page } = useParams({ from: "/portal/$page" });
+  const [user, setUser] = useState<Row | null>(() => {
+    try {
+      return typeof window === "undefined"
+        ? null
+        : JSON.parse(localStorage.getItem("modora-user") || "null");
+    } catch {
+      return null;
+    }
+  });
+  const [notice, setNotice] = useState("");
+  const inform = (text: string) => {
+    setNotice(text);
+    window.setTimeout(() => setNotice(""), 5000);
   };
- const links=[{name:"Overview",icon:LayoutDashboard},{name:"Products",icon:Package},{name:"Orders",icon:ClipboardList},{name:"Inventory",icon:Box},{name:"Sales reports",icon:ChartNoAxesCombined},{name:"Store profile",icon:Store},{name:"Earnings & payouts",icon:Wallet}];
- return <main className="portal-page"><header className="portal-top"><Link to="/" className="portal-brand">street<span>runway</span></Link><Link to="/" className="portal-back"><ArrowLeft size={15}/> Back to shopping</Link></header><div className="portal-wrap"><div className="portal-kicker">STREET RUNWAY / {page.replaceAll("-"," ").toUpperCase()}</div><h1>{titleFor(page)}</h1>{!isApiConfigured()&&<div className="demo-banner">Demo mode · Forms and dashboards use local sample data until Laravel API is connected.</div>}
- {page==="vendor-apply"&&<><p className="portal-lead">Bring your point of view to a community that shops with intention.</p>{application?<div className="portal-card status-card"><StatusPill status={application.status}/><h2>{application.status==="pending"?"Your application is with our team.":application.status==="approved"?"Welcome to the seller community.":application.status==="rejected"?"A little more information is needed.":"Your seller account is currently suspended."}</h2><p>{application.status==="pending"?"Your vendor application has been submitted successfully. Our team will review your application. You will receive an email once your account is approved.":"Application for "+application.storeName+" · "+application.email}</p><button className="portal-secondary" onClick={()=>void refreshVendorStatus()}>Refresh application status</button>{application.status==="approved"&&<Link className="portal-primary" to="/portal/vendor">Open seller studio <ArrowRight size={16}/></Link>}{application.status==="rejected"&&<button className="portal-primary" onClick={()=>setApplication(null)}>Update application <ArrowRight size={16}/></button>}</div>:<form className="portal-card portal-form" onSubmit={submitApplication}><div className="form-heading"><h2>Tell us about your label</h2><p>Create your seller account and submit your business details for admin review.</p></div><div className="form-grid"><Field label="Full name *" name="fullName" required/><Field label="Store name *" name="storeName" required/><Field label="Email address *" name="email" type="email" required/><Field label="Mobile number *" name="mobile" type="tel" required/><Field label="Password *" name="password" type="password" required/><Field label="Confirm password *" name="confirmPassword" type="password" required/><label>Business type *<select name="businessType" required defaultValue=""><option value="" disabled>Select business type</option><option>Individual / sole proprietor</option><option>Partnership</option><option>Private limited company</option><option>Other</option></select></label><Field label="PAN number *" name="panNumber" required/><Field label="GST number (optional)" name="gstNumber"/><Field label="Address *" name="businessAddress" required/><Field label="City *" name="city" required/><Field label="State *" name="state" required/><Field label="Country *" name="country" defaultValue="India" required/><Field label="PIN code *" name="pincode" required/><label className="span-two">Store description *<textarea name="description" rows={4} required minLength={30} placeholder="What makes your label special?"/></label></div><fieldset className="category-checks"><legend>Product categories *</legend>{["Women","Men","Kids","Footwear","Accessories","Beauty"].map(c=><label key={c}><input type="checkbox" name="categories" value={c.toLowerCase()} />{c}</label>)}</fieldset><div className="upload-grid"><Upload name="business_logo" label="Business logo"/><Upload name="gst_certificate" label="GST certificate (optional)"/><Upload name="identity_proof" label="Identity proof"/></div><label className="terms"><input name="accept_terms" type="checkbox" value="1" required/> I accept the seller terms and conditions and privacy policy.</label><button className="portal-primary">Submit application <ArrowRight size={16}/></button><small className="form-note">Your application starts as <b>Pending approval</b>. Selling tools unlock only after review.</small></form>}</>}
- {page==="vendor"&&<VendorStudio application={application} tab={tab} setTab={setTab} inform={inform}/>}
- {page==="store"&&<PublicVendorStore/>}
- {page==="admin"&&<AdminPanel inform={inform}/>}
-  {(page==="login"||page==="register")&&<div className="portal-card account-card"><p>{page==="login"?"Sign in to keep your orders and saved styles together.":"Create an account for a more personal shopping experience."}</p>{account?<><div className="profile-summary"><div className="profile-avatar">{account.name?.[0]||"S"}</div><div><b>{account.name}</b><small>{account.email}</small></div><BadgeCheck size={19}/></div><button className="portal-secondary" onClick={async()=>{try{if(getApiToken())await services.auth.logout();}catch{}clearApiToken();localStorage.removeItem("street-runway-customer");setAccount(null);inform("You have signed out.")}}>Sign out</button></>:<form className="portal-form" onSubmit={submitAuth}>{page==="register"&&<Field label="Full name *" name="name" required/>}<Field label="Email address *" name="email" type="email" required/><label>Password *<input name="password" type="password" minLength={8} required autoComplete={page==="login"?"current-password":"new-password"}/></label>{page==="register"&&<Field label="Mobile number" name="phone" type="tel"/>}<button className="portal-primary">{page==="login"?"Sign in":"Create account"} <ArrowRight size={16}/></button><a className="portal-text-link" href="mailto:hello@streetrunway.in?subject=Password%20reset">Forgot password?</a><small>Authentication is handled by the Laravel API.</small></form>}</div>}
- {(page==="account"||page==="orders"||page==="wishlist")&&<CustomerArea account={account} submitAccount={submitAccount} page={page} inform={inform}/>}
- {page==="info"&&<InfoPage/>}
- {!(["vendor-apply","vendor","admin","account","login","register","orders","wishlist","info"].includes(page))&&<div className="portal-card"><h2>That page isn’t here yet.</h2><Link className="portal-primary" to="/">Return to the shop <ArrowRight size={16}/></Link></div>}
- <nav className="portal-links"><span>QUICK LINKS</span><Link to="/portal/login">Sign in</Link><Link to="/portal/account">Account</Link><Link to="/portal/vendor-apply">Sell with us</Link><Link to="/portal/vendor">Seller studio</Link><Link to="/portal/admin">Admin demo</Link><Link to="/portal/info">Help & policies</Link></nav></div>{notice&&<div className="portal-toast"><Check size={16}/>{notice}</div>}</main>
+  const logout = async () => {
+    try {
+      await services.auth.logout();
+    } catch {
+      /* local session is still cleared */
+    }
+    clearApiToken();
+    localStorage.removeItem("modora-user");
+    localStorage.removeItem("modora-cart");
+    localStorage.removeItem("modora-wishlist");
+    setUser(null);
+    inform("Signed out.");
+  };
+  const authSuccess = (next: Row, token: string, panel: Panel) => {
+    setApiToken(token, panel);
+    setUser(next);
+    localStorage.setItem("modora-user", JSON.stringify(next));
+    if (panel === "website")
+      void services.wishlist
+        .ids<unknown>()
+        .then((result) =>
+          localStorage.setItem(
+            "modora-wishlist",
+            JSON.stringify((result as { data?: unknown[] }).data ?? []),
+          ),
+        )
+        .catch(() => undefined);
+  };
+  const title =
+    (
+      {
+        checkout: "Checkout",
+        "vendor-apply": "Become a seller",
+        vendor: "Seller workspace",
+        admin: "Admin console",
+        store: "Seller storefront",
+        account: "Your account",
+        login: "Sign in",
+        register: "Create account",
+        "forgot-password": "Reset password",
+        orders: "Your orders",
+        wishlist: "Saved products",
+        info: "Information",
+      } as Record<string, string>
+    )[page] || "Marketplace";
+  return (
+    <main className="portal-page">
+      <header className="portal-top">
+        <BrandLogo className="portal-brand" />
+        <Link to="/" className="portal-back">
+          <ArrowLeft size={15} /> Back to shop
+        </Link>
+      </header>
+      <div className="portal-wrap">
+        <div className="portal-kicker">MODORA / {page.replaceAll("-", " ").toUpperCase()}</div>
+        <h1>{title}</h1>
+        {page === "login" && <Login onSuccess={authSuccess} inform={inform} />}
+        {page === "register" && <Register onSuccess={authSuccess} inform={inform} />}
+        {page === "vendor-apply" && <VendorRegister onSuccess={authSuccess} inform={inform} />}
+        {page === "forgot-password" && <PasswordReset inform={inform} />}
+        {page === "checkout" && <CheckoutArea inform={inform} />}
+        {page === "vendor" && <VendorArea user={user} inform={inform} />}
+        {page === "admin" && <AdminArea inform={inform} />}
+        {page === "store" && (
+          <section className="portal-card">
+            <h2>Storefront</h2>
+            <p>Public vendor storefront lookup is not included in API v1.</p>
+          </section>
+        )}
+        {(page === "account" || page === "orders" || page === "wishlist") && (
+          <CustomerArea page={page} user={user} inform={inform} onLogout={() => void logout()} />
+        )}
+        {page === "info" && (
+          <section className="portal-card">
+            <h2>Marketplace API status</h2>
+            <OperationPanel inform={inform} />
+          </section>
+        )}
+        {user && (
+          <section className="portal-card profile-summary">
+            <div className="profile-avatar">
+              {String(user["first_name"] ?? user["name"] ?? "?")[0]}
+            </div>
+            <div>
+              <b>
+                {[user["first_name"], user["last_name"]].filter(Boolean).join(" ") ||
+                  String(user["name"] ?? "Signed in")}
+              </b>
+              <small>
+                {String(user["email"] ?? "")} · {getApiPanel()} panel
+              </small>
+            </div>
+            <button className="portal-secondary" onClick={() => void logout()}>
+              <LogOut size={15} /> Sign out
+            </button>
+          </section>
+        )}
+        <nav className="portal-links">
+          <span>QUICK LINKS</span>
+          <Link to="/portal/$page" params={{ page: "login" }}>
+            Sign in
+          </Link>
+          <Link to="/portal/$page" params={{ page: "account" }}>
+            Account
+          </Link>
+          <Link to="/portal/$page" params={{ page: "vendor-apply" }}>
+            Sell with us
+          </Link>
+          <Link to="/portal/$page" params={{ page: "vendor" }}>
+            Vendor
+          </Link>
+          <Link to="/portal/$page" params={{ page: "admin" }}>
+            Admin
+          </Link>
+        </nav>
+      </div>
+      {notice && (
+        <div className="portal-toast">
+          <Check size={16} />
+          {notice}
+        </div>
+      )}
+    </main>
+  );
 }
 
-function Field({label,name,type="text",required=false,defaultValue,placeholder}:{label:string;name:string;type?:string;required?:boolean;defaultValue?:string;placeholder?:string}){return <label>{label}<input name={name} type={type} required={required} defaultValue={defaultValue} placeholder={placeholder}/></label>}
- function Upload({label,name}:{label:string;name:string}){return <label className="upload-field">{label}<input name={name} type="file" accept={name==="business_logo"?"image/*":"image/*,.pdf"} required={name==="identity_proof"}/><small>Choose an image or PDF</small></label>}
-function StatusPill({status}:{status:string}){return <span className={`status-pill ${status}`}><i/> {status.replaceAll("_"," ").toUpperCase()}</span>}
-
-function VendorStudio({application,tab,setTab,inform}:{application:Application|null;tab:string;setTab:(s:string)=>void;inform:(s:string)=>void}){const approved=application?.status==="approved";return <div className="studio-layout"><aside className="studio-sidebar"><b>{application?.storeName||"Your store"}</b>{[{name:"Overview",icon:LayoutDashboard},{name:"Products",icon:Package},{name:"Orders",icon:ClipboardList},{name:"Inventory",icon:Box},{name:"Sales reports",icon:ChartNoAxesCombined},{name:"Store profile",icon:Store},{name:"Earnings & payouts",icon:Wallet}].map(({name,icon:Icon})=><button className={tab===name?"current":""} key={name} onClick={()=>setTab(name)}><Icon size={16}/>{name}</button>)}</aside><div className="studio-main">{!approved?<div className="portal-card pending-panel"><StatusPill status={application?.status||"pending"}/><ShieldCheck size={35}/><h2>{application?.status==="rejected"?"Application needs attention":"Your seller tools are waiting for approval"}</h2><p>{application?`Application for ${application.storeName} is ${application.status}. Product creation, inventory and order tools unlock after admin approval.`:"Start with a seller application. Our team will review your business details before enabling selling tools."}</p><Link className="portal-primary" to="/portal/vendor-apply">{application?"View application":"Apply to sell"} <ArrowRight size={15}/></Link>{application?.status==="pending"&&<small>Demo admin review: <Link to="/portal/admin">open admin panel</Link> to approve or reject.</small>}</div>:<><div className="studio-title"><div><StatusPill status="approved"/><h2>{tab}</h2><p>Welcome back, {application.fullName}.</p></div><button className="portal-primary" onClick={()=>inform(tab==="Products"?"Product editor opened. Save product details when the Laravel service is connected.":"Action saved to your seller workspace.")}>+ {tab==="Products"?"Add product":"New report"}</button></div>{tab==="Overview"?<><div className="stat-grid"><Stat label="Total orders" value="128" change="+12.8% this month"/><Stat label="Revenue" value="₹2,48,600" change="+8.4% this month"/><Stat label="Active products" value="24" change="3 low in stock"/><Stat label="Pending orders" value="6" change="Needs attention"/></div><div className="portal-card"><h3>Recent orders</h3><DataTable headers={["Order","Date","Items","Amount","Status"]} rows={[["#SR-2481","Today","2","₹5,498","Processing"],["#SR-2479","Yesterday","1","₹2,499","Shipped"],["#SR-2472","18 Nov","3","₹8,199","Delivered"]]}/></div></>:<div className="portal-card"><h3>{tab}</h3><p className="portal-muted">{tab==="Products"?"Manage product listings, variants, photos and stock.":tab==="Orders"?"Review and update shipping status for customer orders.":tab==="Inventory"?"Track variant-level stock and low inventory.":tab==="Sales reports"?"Review order volume, revenue and best-selling items.":tab==="Store profile"?"Edit your store story, logo, categories and contact details.":"Review earnings and payout history."}</p><DataTable headers={tab==="Products"?["Product","Category","Price","Stock","Status"]:tab==="Orders"?["Order","Customer","Date","Amount","Shipping"]:["Period","Orders","Gross sales","Fees","Net payout"]} rows={tab==="Products"?products.slice(0,5).map(p=>[p.name,p.category,`₹${p.price}`,String(p.stock),"Active"]):tab==="Orders"?[["#SR-2481","A. Mehra","Today","₹5,498","Processing"],["#SR-2479","R. Sharma","Yesterday","₹2,499","Shipped"]]:[["Nov 2026","128","₹2,48,600","₹24,860","₹2,23,740"],["Oct 2026","114","₹2,12,900","₹21,290","₹1,91,610"]]}/></div>}</>}</div></div>}
-function Stat({label,value,change}:{label:string;value:string;change:string}){return <div className="portal-card stat-card"><span>{label}</span><b>{value}</b><small>{change}</small></div>}
-function DataTable({headers,rows}:{headers:string[];rows:string[][]}){return <div className="table-scroll"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{j===r.length-1&&["Processing","Shipped","Delivered","Active"].includes(v)?<StatusPill status={v.toLowerCase()}/>:v}</td>)}</tr>)}</tbody></table></div>}
-
-function AdminPanel({inform}:{inform:(s:string)=>void}) {
- const [section,setSection]=useState("Vendor applications");
- const [applications,setApplications]=useState<ApiApplication[]>([]);
- const [loading,setLoading]=useState(true);
- const [error,setError]=useState("");
- const refresh=async()=>{setLoading(true);setError("");try{const response=await services.admin.applications<{data:ApiApplication[]}>();setApplications(response.data);}catch(e){setError(e instanceof Error?e.message:"Could not load applications.");}finally{setLoading(false);}};
- useEffect(()=>{void refresh();},[]);
- const review=async(app:ApiApplication,status:VendorApplicationStatus)=>{let reason:string|undefined;if(status==="rejected"){reason=window.prompt("Reason for rejection (required):")||undefined;if(!reason)return;}try{await services.admin.reviewApplication(app.id,status,reason);inform(`Application ${status}.`);await refresh();}catch(e){inform(e instanceof Error?e.message:"Could not update application.");}};
- return <div className="admin-layout"><aside className="admin-sidebar"><div><ShieldCheck/> STREET RUNWAY <small>ADMIN CONSOLE</small></div>{["Vendor applications"].map(s=><button className={section===s?"current":""} key={s} onClick={()=>setSection(s)}><Store size={16}/>{s}</button>)}</aside><div className="admin-main"><div className="studio-title"><div><span className="eyebrow">MARKETPLACE CONTROL</span><h2>{section}</h2><p>Review real vendor applications submitted to Laravel.</p></div><button className="portal-secondary" onClick={()=>void refresh()}>Refresh queue</button></div><div className="portal-card"><h3>Seller review queue</h3>{!isApiConfigured()?<p className="portal-muted">Set VITE_API_BASE_URL to connect the admin review queue.</p>:loading?<p className="portal-muted">Loading applications…</p>:error?<div className="empty-admin"><ShieldCheck/><b>{error}</b><span>Sign in with an admin test account, then reload this page.</span><Link className="portal-primary" to="/portal/login">Admin sign in <ArrowRight size={15}/></Link></div>:applications.length===0?<div className="empty-admin"><Store/><b>No applications yet</b><span>Submit one from Become a seller to test the review workflow.</span></div>:applications.map(app=><article className="application-review-card" key={app.id}><div className="application-row"><div className="profile-avatar">{app.store_name[0]}</div><div><b>{app.store_name}</b><small>{app.applicant?.name||"Applicant"} · {app.applicant?.email||""} · {app.city}, {app.state}</small></div><StatusPill status={app.status}/></div><div className="application-details"><p>{app.description}</p><span>Type: {app.business_type}</span><span>Categories: {app.categories?.join(", ")||"Not selected"}</span><span>PAN: {app.pan_number} · GST: {app.gst_number||"Not supplied"}</span><span>Address: {app.business_address}, {app.city}, {app.state} {app.pincode}</span></div>{app.status==="pending"&&<div className="admin-actions"><button className="portal-primary" onClick={()=>void review(app,"approved")}><Check size={15}/> Approve seller</button><button className="portal-secondary" onClick={()=>void review(app,"rejected")}>Reject application</button></div>}</article>)}</div></div></div>;
+function Login({
+  onSuccess,
+  inform,
+}: {
+  onSuccess: (user: Row, token: string, panel: Panel) => void;
+  inform: (s: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    const data = new FormData(e.currentTarget);
+    const panel = String(data.get("panel")) as Panel;
+    try {
+      const result = await services.auth.login<{ token: string; user: Row }>({
+        email: String(data.get("email")),
+        password: String(data.get("password")),
+        panel,
+      });
+      onSuccess(result.user, result.token, panel);
+      inform("Signed in successfully.");
+    } catch (error) {
+      inform(error instanceof Error ? error.message : "Sign in failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="portal-card account-card">
+      <form className="portal-form" onSubmit={submit}>
+        <label>
+          Panel
+          <select name="panel">
+            <option value="website">Website customer</option>
+            <option value="vendor">Vendor</option>
+            <option value="admin">Super admin</option>
+          </select>
+        </label>
+        <Field label="Email" name="email" type="email" required />
+        <Field label="Password" name="password" type="password" required />
+        <button disabled={busy} className="portal-primary">
+          {busy ? "Signing in…" : "Sign in"}
+          <ArrowRight size={15} />
+        </button>
+        <Link className="portal-text-link" to="/portal/$page" params={{ page: "forgot-password" }}>
+          Forgot password?
+        </Link>
+      </form>
+    </section>
+  );
 }
-function Activity({icon:Icon,title,detail,time}:{icon:typeof Store;title:string;detail:string;time:string}){return <div className="activity"><Icon size={17}/><div><b>{title}</b><small>{detail}</small></div><span>{time}</span></div>}
+function Register({
+  onSuccess,
+  inform,
+}: {
+  onSuccess: (user: Row, token: string, panel: Panel) => void;
+  inform: (s: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    const data = new FormData(e.currentTarget);
+    if (data.get("password") !== data.get("password_confirmation")) {
+      inform("Passwords do not match.");
+      setBusy(false);
+      return;
+    }
+    try {
+      const result = await services.auth.register<{ token: string; user: Row }>({
+        first_name: String(data.get("first_name")),
+        last_name: String(data.get("last_name")),
+        email: String(data.get("email")),
+        phone: String(data.get("phone")),
+        password: String(data.get("password")),
+        password_confirmation: String(data.get("password_confirmation")),
+      });
+      onSuccess(result.user, result.token, "website");
+      inform("Account created.");
+    } catch (error) {
+      inform(error instanceof Error ? error.message : "Registration failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="portal-card account-card">
+      <form className="portal-form" onSubmit={submit}>
+        <Field label="First name" name="first_name" required />
+        <Field label="Last name" name="last_name" required />
+        <Field label="Email" name="email" type="email" required />
+        <Field label="Phone" name="phone" type="tel" />
+        <Field label="Password" name="password" type="password" required />
+        <Field label="Confirm password" name="password_confirmation" type="password" required />
+        <button disabled={busy} className="portal-primary">
+          {busy ? "Creating…" : "Create account"}
+        </button>
+      </form>
+    </section>
+  );
+}
+function VendorRegister({
+  onSuccess,
+  inform,
+}: {
+  onSuccess: (user: Row, token: string, panel: Panel) => void;
+  inform: (s: string) => void;
+}) {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const d = new FormData(e.currentTarget);
+    if (d.get("password") !== d.get("password_confirmation")) {
+      inform("Passwords do not match.");
+      return;
+    }
+    try {
+      const result = await services.auth.vendorRegister<{ token: string; user: Row }>({
+        first_name: String(d.get("first_name")),
+        last_name: String(d.get("last_name")),
+        email: String(d.get("email")),
+        phone: String(d.get("phone")),
+        password: String(d.get("password")),
+        password_confirmation: String(d.get("password_confirmation")),
+        business_name: String(d.get("business_name")),
+        business_phone: String(d.get("business_phone")),
+        tax_number: String(d.get("tax_number")),
+        address_line: String(d.get("address_line")),
+        city: String(d.get("city")),
+        state: String(d.get("state")),
+        postal_code: String(d.get("postal_code")),
+      });
+      onSuccess(result.user, result.token, "vendor");
+      inform("Vendor registration submitted.");
+    } catch (error) {
+      inform(error instanceof Error ? error.message : "Vendor registration failed.");
+    }
+  };
+  return (
+    <section className="portal-card">
+      <form className="portal-form" onSubmit={submit}>
+        <div className="form-grid">
+          <Field label="First name" name="first_name" required />
+          <Field label="Last name" name="last_name" required />
+          <Field label="Email" name="email" type="email" required />
+          <Field label="Password" name="password" type="password" required />
+          <Field label="Confirm password" name="password_confirmation" type="password" required />
+          <Field label="Phone" name="phone" required />
+          <Field label="Business name" name="business_name" required />
+          <Field label="Business phone" name="business_phone" required />
+          <Field label="Tax number" name="tax_number" required />
+          <Field label="Address" name="address_line" required />
+          <Field label="City" name="city" required />
+          <Field label="State" name="state" required />
+          <Field label="Postal code" name="postal_code" required />
+        </div>
+        <button className="portal-primary">Register as vendor</button>
+      </form>
+    </section>
+  );
+}
+function PasswordReset({ inform }: { inform: (s: string) => void }) {
+  const [step, setStep] = useState<"request" | "reset">("request");
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const d = new FormData(e.currentTarget);
+    try {
+      if (step === "request") {
+        await services.auth.forgotPassword(String(d.get("email")));
+        inform("If the account exists, a reset link was sent.");
+      } else {
+        await services.auth.resetPassword({
+          email: String(d.get("email")),
+          token: String(d.get("token")),
+          password: String(d.get("password")),
+          password_confirmation: String(d.get("password_confirmation")),
+        });
+        clearApiToken();
+        localStorage.removeItem("modora-user");
+        inform("Password reset. Sign in again.");
+      }
+    } catch (error) {
+      inform(error instanceof Error ? error.message : "Password reset failed.");
+    }
+  };
+  return (
+    <section className="portal-card">
+      <div className="portal-tabs">
+        <button onClick={() => setStep("request")}>Request reset</button>
+        <button onClick={() => setStep("reset")}>Enter reset token</button>
+      </div>
+      <form className="portal-form" onSubmit={submit}>
+        <Field label="Email" name="email" type="email" required />
+        {step === "reset" && (
+          <>
+            <Field label="Reset token" name="token" required />
+            <Field label="New password" name="password" type="password" required />
+            <Field label="Confirm password" name="password_confirmation" type="password" required />
+          </>
+        )}
+        <button className="portal-primary">
+          {step === "request" ? "Send reset email" : "Reset password"}
+        </button>
+      </form>
+    </section>
+  );
+}
+function Field({
+  label,
+  name,
+  type = "text",
+  required = false,
+  defaultValue,
+}: {
+  label: string;
+  name: string;
+  type?: string;
+  required?: boolean;
+  defaultValue?: string;
+}) {
+  return (
+    <label>
+      {label}
+      <input name={name} type={type} required={required} defaultValue={defaultValue} />
+    </label>
+  );
+}
 
-function CustomerArea({account,submitAccount,page,inform}:{account:any;submitAccount:(e:FormEvent<HTMLFormElement>)=>void;page:string;inform:(s:string)=>void}){const [tab,setTab]=useState(page==="orders"?"Orders":page==="wishlist"?"Wishlist":"Profile");const [saved,setSaved]=useState<string[]>(()=>{try{return typeof window==="undefined"?[]:JSON.parse(localStorage.getItem("sr-wishlist")||"[]")}catch{return[]}});return <div className="customer-layout"><aside>{["Profile","Orders","Wishlist","Addresses","Returns","Settings"].map(t=><button className={tab===t?"current":""} key={t} onClick={()=>setTab(t)}>{t}<ChevronRight size={14}/></button>)}</aside><div className="portal-card"><h2>{tab}</h2>{tab==="Profile"?<form className="portal-form" onSubmit={submitAccount}><Field label="Full name" name="name" defaultValue={account?.name}/><Field label="Email address" name="email" type="email" defaultValue={account?.email}/><Field label="Mobile number" name="phone" type="tel" defaultValue={account?.phone}/><button className="portal-primary">Save profile</button></form>:tab==="Orders"?<DataTable headers={["Order","Date","Items","Total","Status"]} rows={[["#SR-2481","19 Nov 2026","2","₹5,498","Processing"],["#SR-2390","12 Nov 2026","1","₹2,499","Delivered"]]}/>:tab==="Wishlist"?<div className="account-products">{products.filter(p=>saved.includes(p.id)).map(p=><div key={p.id}><img src={p.images[0]} alt=""/><b>{p.name}</b><span>₹{p.price.toLocaleString("en-IN")}</span><button className="portal-text-link" onClick={()=>{const next=saved.filter(id=>id!==p.id);setSaved(next);localStorage.setItem("sr-wishlist",JSON.stringify(next));}}>Remove from saved</button></div>)}{saved.length===0&&<p className="portal-muted">Your saved pieces will appear here.</p>}</div>:<><p className="portal-muted">{tab==="Addresses"?"Manage your delivery addresses.":tab==="Returns"?"Start or track a return request for a delivered order.":"Manage communication preferences and security."}</p>{tab==="Addresses"?<div className="address-card"><b>Home address</b><p>{account?.name||"Aanya Mehra"} · 24, Linking Road, Mumbai, Maharashtra 400050</p><button className="portal-secondary" onClick={()=>inform("Address editor ready for backend integration.")}>Edit address</button></div>:<button className="portal-primary" onClick={()=>inform(`${tab} request saved.`)}>{tab==="Returns"?"Start a return":"Update settings"} <ArrowRight size={15}/></button>}</>}</div></div>}
+const adminTabs = [
+  "Dashboard",
+  "Vendors",
+  "Products",
+  "Categories",
+  "Customers",
+  "Orders",
+  "Coupons",
+  "Returns",
+  "Reviews",
+  "Reports",
+  "Latest arrivals",
+] as const;
+function AdminArea({ inform }: { inform: (s: string) => void }) {
+  const [tab, setTab] = useState<(typeof adminTabs)[number]>("Dashboard");
+  const [range, setRange] = useState("30d");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const [customerActive, setCustomerActive] = useState("");
+  const endpoint =
+    (
+      {
+        Dashboard: "admin/dashboard",
+        Vendors: "admin/vendors",
+        Products: "admin/products",
+        Categories: "admin/categories",
+        Customers: "admin/customers",
+        Orders: "admin/orders",
+        Coupons: "admin/coupons",
+        Returns: "admin/returns",
+        Reviews: "admin/reviews",
+        Reports: "admin/reports/sales",
+        "Latest arrivals": "admin/settings/latest-arrivals",
+      } as Record<string, string>
+    )[tab] ?? "admin/dashboard";
+  const params: Record<string, string | number> = {};
+  if (tab === "Dashboard") {
+    params["range"] = range;
+    if (range === "custom" && from && to) {
+      params["from"] = from;
+      params["to"] = to;
+    }
+  }
+  if (status && ["Vendors", "Products", "Orders", "Coupons", "Returns", "Reviews"].includes(tab))
+    params["status"] = status;
+  if (tab === "Customers" && search.trim()) params["search"] = search.trim();
+  if (tab === "Customers" && customerActive) params["is_active"] = customerActive;
+  const statuses: Record<string, string[]> = {
+    Vendors: ["pending", "approved", "rejected"],
+    Products: ["pending", "approved", "rejected"],
+    Orders: ["pending", "confirmed", "shipped", "delivered", "cancelled"],
+    Coupons: ["active", "inactive", "expired"],
+    Returns: ["requested", "approved", "rejected", "refunded"],
+    Reviews: ["pending", "approved", "hidden", "rejected"],
+  };
+  return (
+    <WorkspaceGate panel="admin">
+      {
+        <div className="admin-layout">
+          <aside className="admin-sidebar">
+            <div>
+              <BrandLogo className="workspace-brand" /> <small>SUPER ADMIN</small>
+            </div>
+            {adminTabs.map((t) => (
+              <button key={t} className={tab === t ? "current" : ""} onClick={() => setTab(t)}>
+                {t}
+              </button>
+            ))}
+          </aside>
+          <div className="admin-main">
+            {tab === "Dashboard" ? (
+              <label className="portal-filter">
+                Range
+                <select value={range} onChange={(e) => setRange(e.target.value)}>
+                  <option>today</option>
+                  <option>yesterday</option>
+                  <option>7d</option>
+                  <option>30d</option>
+                  <option>90d</option>
+                  <option>this_month</option>
+                  <option>last_month</option>
+                  <option>this_year</option>
+                  <option>custom</option>
+                </select>
+              </label>
+            ) : null}
+            {tab === "Dashboard" && range === "custom" && (
+              <div className="portal-filter-row">
+                <label className="portal-filter">
+                  From
+                  <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+                </label>
+                <label className="portal-filter">
+                  To
+                  <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+                </label>
+              </div>
+            )}
+            {statuses[tab] && (
+              <label className="portal-filter">
+                Status
+                <select value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <option value="">All statuses</option>
+                  {statuses[tab].map((value) => (
+                    <option key={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {tab === "Customers" && (
+              <div className="portal-filter-row">
+                <label className="portal-filter">
+                  Search
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Name, email or phone"
+                  />
+                </label>
+                <label className="portal-filter">
+                  Account
+                  <select
+                    value={customerActive}
+                    onChange={(e) => setCustomerActive(e.target.value)}
+                  >
+                    <option value="">All</option>
+                    <option value="1">Active</option>
+                    <option value="0">Disabled</option>
+                  </select>
+                </label>
+              </div>
+            )}
+            {tab === "Dashboard" && range === "custom" && (!from || !to) ? (
+              <p className="portal-muted">Choose both dates to load a custom dashboard range.</p>
+            ) : (
+              <ResourcePanel
+                key={`${tab}-${JSON.stringify(params)}`}
+                title={tab}
+                endpoint={endpoint}
+                params={params}
+              />
+            )}
+            {tab !== "Dashboard" && (
+              <section className="portal-card">
+                <h2>{tab} actions</h2>
+                <AdminActions module={tab} />
+              </section>
+            )}
+          </div>
+        </div>
+      }
+    </WorkspaceGate>
+  );
+}
+const vendorTabs = ["Dashboard", "Products", "Orders", "Reviews"] as const;
+function VendorArea({ user, inform }: { user: Row | null; inform: (s: string) => void }) {
+  const [tab, setTab] = useState<(typeof vendorTabs)[number]>("Dashboard");
+  const [range, setRange] = useState("30d");
+  const [status, setStatus] = useState("");
+  const endpoint =
+    (
+      {
+        Dashboard: "vendor/dashboard",
+        Products: "vendor/products",
+        Orders: "vendor/orders",
+        Reviews: "vendor/reviews",
+      } as Record<string, string>
+    )[tab] ?? "vendor/dashboard";
+  const params: Record<string, string | number> = {};
+  if (tab === "Dashboard") params["range"] = range;
+  if (status && (tab === "Products" || tab === "Orders")) params["status"] = status;
+  if (status && tab === "Reviews") params["rating"] = Number(status);
+  return (
+    <WorkspaceGate panel="vendor">
+      {
+        <div className="studio-layout">
+          <aside className="studio-sidebar">
+            <b>{String(user?.["business_name"] ?? user?.["name"] ?? "Vendor")}</b>
+            {vendorTabs.map((t) => (
+              <button key={t} className={tab === t ? "current" : ""} onClick={() => setTab(t)}>
+                {t}
+              </button>
+            ))}
+          </aside>
+          <div className="studio-main">
+            {tab === "Dashboard" && (
+              <label className="portal-filter">
+                Range
+                <select value={range} onChange={(e) => setRange(e.target.value)}>
+                  <option>today</option>
+                  <option>yesterday</option>
+                  <option>7d</option>
+                  <option>30d</option>
+                  <option>90d</option>
+                  <option>this_month</option>
+                  <option>last_month</option>
+                  <option>this_year</option>
+                </select>
+              </label>
+            )}
+            {(tab === "Products" || tab === "Orders" || tab === "Reviews") && (
+              <label className="portal-filter">
+                {tab === "Reviews" ? "Rating" : "Status"}
+                <select value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <option value="">All</option>
+                  {(tab === "Products"
+                    ? ["pending", "approved", "rejected"]
+                    : tab === "Orders"
+                      ? ["pending", "confirmed", "shipped", "delivered", "cancelled"]
+                      : ["1", "2", "3", "4", "5"]
+                  ).map((option) => (
+                    <option key={option}>{option}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <ResourcePanel
+              key={`${tab}-${JSON.stringify(params)}`}
+              title={tab}
+              endpoint={endpoint}
+              params={params}
+            />
+            {tab !== "Dashboard" && (
+              <section className="portal-card">
+                <h2>{tab} actions</h2>
+                <VendorActions module={tab} />
+              </section>
+            )}
+            {tab === "Products" && <ImageUploadPanel inform={inform} />}
+          </div>
+        </div>
+      }
+    </WorkspaceGate>
+  );
+}
 
-function InfoPage(){const blocks=[ ["About Street Runway","We bring independent Indian labels and thoughtful fashion into one considered marketplace."],["Shipping policy","Free standard shipping on orders above ₹999. Tracking updates are shared as your order moves."],["Returns & refunds","Eligible fashion items can be returned within 15 days of delivery in original condition."],["Privacy policy","We use account and order information to provide the marketplace experience. Payment details belong in secure payment provider workflows."],["Terms & conditions","Marketplace purchases are fulfilled by independent sellers under Street Runway's customer support standards."],["Frequently asked questions","Need help with an order, size, or seller account? Write to hello@streetrunway.in."],["Contact us","Customer care: hello@streetrunway.in · Monday to Saturday, 10 am–6 pm IST."] ];return <div className="portal-card info-list">{blocks.map(([h,p])=><details key={h}><summary><CircleHelp size={16}/>{h}<ChevronRight size={15}/></summary><p>{p}</p></details>)}</div>}
+function WorkspaceGate({ panel, children }: { panel: "admin" | "vendor"; children: ReactNode }) {
+  const [state, setState] = useState<"checking" | "allowed" | "denied" | "error">("checking");
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    let live = true;
+    if (!getApiToken() || getApiPanel() !== panel) {
+      setMessage(
+        `Sign in with a ${panel === "admin" ? "super admin" : "vendor"} account to continue.`,
+      );
+      setState("denied");
+      return () => {
+        live = false;
+      };
+    }
+    services.auth
+      .me<unknown>()
+      .then((response) => {
+        if (!live) return;
+        const user = unwrap<Row>(response);
+        const role = String(user["role"] ?? "");
+        const expected = panel === "admin" ? "super_admin" : "vendor";
+        const vendorStatus = String((user["vendor_profile"] as Row | undefined)?.["status"] ?? "");
+        if (role !== expected) {
+          setMessage("This account does not have access to this workspace.");
+          setState("denied");
+        } else if (panel === "vendor" && vendorStatus !== "approved") {
+          setMessage(
+            `Vendor access is ${vendorStatus || "not approved"}. Selling tools become available after admin approval.`,
+          );
+          setState("denied");
+        } else setState("allowed");
+      })
+      .catch((error) => {
+        if (live) {
+          setMessage(error instanceof Error ? error.message : "Could not verify your session.");
+          setState("error");
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [panel]);
+  if (state === "allowed") return <>{children}</>;
+  return (
+    <section className="portal-card">
+      <h2>{state === "checking" ? "Checking access" : "Workspace unavailable"}</h2>
+      <p className={state === "error" ? "portal-error" : "portal-muted"}>
+        {state === "checking" ? "Verifying your account with the marketplace API…" : message}
+      </p>
+      {state !== "checking" && (
+        <Link className="portal-primary" to="/portal/$page" params={{ page: "login" }}>
+          Sign in with the correct account
+        </Link>
+      )}
+    </section>
+  );
+}
+function ImageUploadPanel({ inform }: { inform: (s: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<unknown>(null);
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    const d = new FormData(e.currentTarget);
+    const files = d.getAll("images").filter((x): x is File => x instanceof File && x.size > 0);
+    if (files.length < 1 || files.length > 5) {
+      inform("Select one to five product images.");
+      setBusy(false);
+      return;
+    }
+    const body = new FormData();
+    files.forEach((file) => body.append("images[]", file));
+    try {
+      setResult(await services.vendor.products.uploadImages(String(d.get("product_id")), body));
+      inform("Images uploaded.");
+    } catch (error) {
+      inform(error instanceof Error ? error.message : "Image upload failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="portal-card">
+      <h3>Upload product images</h3>
+      <form className="portal-form" onSubmit={submit}>
+        <Field label="Product ID" name="product_id" required />
+        <label>
+          Images (1–5 per upload)
+          <input
+            name="images"
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp"
+            required
+          />
+        </label>
+        <button className="portal-primary" disabled={busy}>
+          {busy ? "Uploading…" : "Upload images"}
+        </button>
+      </form>
+      {result != null && <DataView value={result} />}
+    </section>
+  );
+}
 
-function PublicVendorStore(){const store=vendors[0]!;const items=products.filter(p=>p.vendorId===store.id);return <><div className="public-store-head"><img src={store.cover} alt=""/><div><span className="eyebrow">INDEPENDENT LABEL · {store.city.toUpperCase()}</span><h2>{store.storeName}</h2><p>{store.description}</p><div className="brand-rating">★ {store.rating} · {store.reviewCount.toLocaleString("en-IN")} reviews · {store.followers.toLocaleString("en-IN")} followers</div><button className="portal-secondary" onClick={()=>{const old=JSON.parse(localStorage.getItem("sr-followed-stores")||"[]");const next=old.includes(store.id)?old.filter((x:string)=>x!==store.id):[...old,store.id];localStorage.setItem("sr-followed-stores",JSON.stringify(next));}}>Follow this store</button></div></div><h2 className="store-products-title">The collection</h2><div className="store-product-grid">{items.map(p=><article key={p.id}><img src={p.images[0]} alt={p.name}/><small>{p.brand}</small><b>{p.name}</b><span>₹{p.price.toLocaleString("en-IN")}</span></article>)}</div></>}
+function CustomerArea({
+  page,
+  user,
+  inform,
+  onLogout,
+}: {
+  page: string;
+  user: Row | null;
+  inform: (s: string) => void;
+  onLogout: () => void;
+}) {
+  const [tab, setTab] = useState(
+    page === "orders" ? "Orders" : page === "wishlist" ? "Wishlist" : "Profile",
+  );
+  const [profile, setProfile] = useState<Row>(user ?? {});
+  const [addresses, setAddresses] = useState<Row[]>([]);
+  const [recentOrders, setRecentOrders] = useState<Row[]>([]);
+  const [data, setData] = useState<unknown>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setTab(page === "orders" ? "Orders" : page === "wishlist" ? "Wishlist" : "Profile");
+  }, [page]);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      if (tab === "Profile") {
+        const [me, addressResult, orderResult] = await Promise.all([
+          services.auth.me(),
+          services.addresses.list(),
+          services.orders.list(),
+        ]);
+        setProfile(unwrap<Row>(me));
+        setAddresses(rowsFrom(addressResult));
+        setRecentOrders(rowsFrom(orderResult).slice(0, 3));
+        return;
+      }
+      const value =
+        tab === "Orders"
+          ? await services.orders.list()
+          : tab === "Wishlist"
+            ? await services.wishlist.list()
+            : tab === "Addresses"
+              ? await services.addresses.list()
+              : tab === "Returns"
+                ? await services.returns.list()
+                : tab === "Reviews"
+                  ? await services.reviews.mine()
+                  : tab === "Eligible reviews"
+                    ? await services.reviews.eligible()
+                    : tab === "Recently viewed"
+                      ? await services.recentlyViewed.list(12)
+                      : tab === "Recommendations"
+                        ? await services.recommendations.personalized(8)
+                        : null;
+      setData(value);
+      if (tab === "Addresses") setAddresses(rowsFrom(value));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load account data.");
+    } finally {
+      setLoading(false);
+    }
+  }, [tab]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const tabs = [
+    { name: "Profile", icon: <UserRound size={17} /> },
+    { name: "Orders", icon: <Package size={17} /> },
+    { name: "Addresses", icon: <MapPin size={17} /> },
+    { name: "Wishlist", icon: <Heart size={17} /> },
+    { name: "Reviews", icon: <Star size={17} /> },
+    { name: "Returns", icon: <RotateCcw size={17} /> },
+    { name: "Recently viewed", icon: <Clock3 size={17} /> },
+    { name: "Recommendations", icon: <Heart size={17} /> },
+    { name: "Account settings", icon: <Settings size={17} /> },
+  ];
+  const saveProfile = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const d = new FormData(e.currentTarget);
+    setSaving(true);
+    try {
+      const result = await services.profile.update({
+        first_name: d.get("first_name"),
+        last_name: d.get("last_name"),
+        date_of_birth: d.get("date_of_birth"),
+        gender: d.get("gender"),
+      });
+      setProfile(unwrap<Row>(result));
+      setEditing(false);
+      inform("Profile updated.");
+      await load();
+    } catch (e) {
+      inform(e instanceof Error ? e.message : "Could not update profile.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  const resendVerification = async () => {
+    try {
+      await services.auth.resendVerification({});
+      inform("Verification email requested.");
+    } catch (e) {
+      inform(e instanceof Error ? e.message : "Could not resend verification email.");
+    }
+  };
+  const addressSaved = async (message: string) => {
+    inform(message);
+    await load();
+  };
+  const accountName =
+    [profile["first_name"], profile["last_name"]].filter(Boolean).join(" ") ||
+    String(
+      profile["full_name"] ??
+        profile["name"] ??
+        user?.["full_name"] ??
+        user?.["name"] ??
+        "Customer",
+    );
+  const operationPath =
+    (
+      {
+        Orders: "orders",
+        Wishlist: "wishlist",
+        Addresses: "addresses",
+        Returns: "returns",
+        Reviews: "reviews/mine",
+        "Recently viewed": "recently-viewed?limit=12",
+        Recommendations: "recommendations",
+      } as Record<string, string>
+    )[tab] ?? "profile";
+  return (
+    <div className="customer-layout">
+      <aside className="account-sidebar">
+        <div className="account-identity">
+          <div className="account-avatar" aria-hidden="true">
+            {accountName
+              .split(/\s+/)
+              .map((part) => part[0])
+              .slice(0, 2)
+              .join("")
+              .toUpperCase()}
+          </div>
+          <b>{accountName}</b>
+          <span>{String(profile["email"] ?? user?.["email"] ?? "")}</span>
+        </div>
+        {tabs.map((item) => (
+          <button
+            className={tab === item.name ? "current" : ""}
+            key={item.name}
+            onClick={() => setTab(item.name)}
+          >
+            {item.icon}
+            {item.name}
+          </button>
+        ))}
+        <button className="account-logout" onClick={onLogout}>
+          <LogOut size={17} /> Sign out
+        </button>
+      </aside>
+      <section className="account-workspace">
+        <div className="account-banner">
+          <span className="eyebrow">YOUR STREET RUNWAY ACCOUNT</span>
+          <h2>
+            My <em>{tab}</em>
+          </h2>
+          <p>Manage your profile, orders, addresses and more.</p>
+        </div>
+        {error && (
+          <p role="alert" className="portal-error account-alert">
+            {error}
+          </p>
+        )}
+        {tab === "Profile" ? (
+          <>
+            <div className="account-section-heading">
+              <h3>My Profile</h3>
+              <button
+                className="portal-secondary"
+                onClick={() => setEditing((current) => !current)}
+              >
+                <Pencil size={15} /> {editing ? "Cancel edit" : "Edit profile"}
+              </button>
+            </div>
+            {loading ? (
+              <p className="portal-muted">Loading your account…</p>
+            ) : (
+              <div className="account-dashboard-grid">
+                <article className="account-panel personal-panel">
+                  <header>
+                    <UserRound size={20} />
+                    <h4>Personal information</h4>
+                  </header>
+                  {editing ? (
+                    <form className="portal-form account-edit-form" onSubmit={saveProfile}>
+                      <Field
+                        label="First name"
+                        name="first_name"
+                        defaultValue={String(profile["first_name"] ?? "")}
+                        required
+                      />
+                      <Field
+                        label="Last name"
+                        name="last_name"
+                        defaultValue={String(profile["last_name"] ?? "")}
+                        required
+                      />
+                      <label>
+                        Email address
+                        <input value={String(profile["email"] ?? "")} readOnly />
+                      </label>
+                      <label>
+                        Mobile number
+                        <input value={String(profile["phone"] ?? "")} readOnly />
+                      </label>
+                      <Field
+                        label="Date of birth"
+                        name="date_of_birth"
+                        type="date"
+                        defaultValue={String(profile["date_of_birth"] ?? "")}
+                      />
+                      <label>
+                        Gender
+                        <select name="gender" defaultValue={String(profile["gender"] ?? "")}>
+                          <option value="">Prefer not to say</option>
+                          <option value="female">Female</option>
+                          <option value="male">Male</option>
+                          <option value="other">Other</option>
+                        </select>
+                      </label>
+                      <button className="portal-primary" disabled={saving}>
+                        {saving ? "Saving…" : "Save profile"}
+                      </button>
+                    </form>
+                  ) : (
+                    <dl className="account-details">
+                      <div>
+                        <dt>Full name</dt>
+                        <dd>{accountName}</dd>
+                      </div>
+                      <div>
+                        <dt>Email address</dt>
+                        <dd>{String(profile["email"] ?? "Not provided")}</dd>
+                      </div>
+                      <div>
+                        <dt>Mobile number</dt>
+                        <dd>{String(profile["phone"] ?? "Not provided")}</dd>
+                      </div>
+                      <div>
+                        <dt>Date of birth</dt>
+                        <dd>{String(profile["date_of_birth"] ?? "Not provided")}</dd>
+                      </div>
+                      <div>
+                        <dt>Gender</dt>
+                        <dd>{String(profile["gender"] ?? "Not provided")}</dd>
+                      </div>
+                    </dl>
+                  )}
+                  {!profile["email_verified_at"] && (
+                    <button
+                      className="account-inline-action"
+                      onClick={() => void resendVerification()}
+                    >
+                      Resend email verification
+                    </button>
+                  )}
+                </article>
+                <article className="account-panel addresses-panel">
+                  <header>
+                    <MapPin size={20} />
+                    <h4>Saved addresses</h4>
+                    <details className="account-add-address">
+                      <summary>
+                        <Plus size={14} /> Add new address
+                      </summary>
+                      <AddressForm compact onSaved={addressSaved} />
+                    </details>
+                  </header>
+                  {addresses.length ? (
+                    <div className="account-address-list">
+                      {addresses.map((address) => (
+                        <AddressCard key={String(address["id"])} address={address} />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="account-empty">
+                      No saved addresses yet. Add one for a faster checkout.
+                    </p>
+                  )}
+                </article>
+                <article className="account-panel recent-orders-panel">
+                  <header>
+                    <Package size={20} />
+                    <h4>Recent orders</h4>
+                    <button className="account-inline-action" onClick={() => setTab("Orders")}>
+                      View all orders <ArrowRight size={14} />
+                    </button>
+                  </header>
+                  {recentOrders.length ? (
+                    <div className="recent-order-list">
+                      {recentOrders.map((order) => (
+                        <OrderSummary key={String(order["id"])} order={order} />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="account-empty">No orders to show yet.</p>
+                  )}
+                </article>
+              </div>
+            )}
+          </>
+        ) : tab === "Account settings" ? (
+          <PasswordChangeForm inform={inform} />
+        ) : (
+          <section className="account-panel account-list-panel">
+            <div className="account-section-heading">
+              <h3>{tab}</h3>
+              <button className="portal-secondary" onClick={() => void load()} disabled={loading}>
+                <RefreshCw size={15} /> Refresh
+              </button>
+            </div>
+            {loading ? <p className="portal-muted">Loading…</p> : <DataView value={data} />}
+            {tab === "Addresses" && <AddressForm onSaved={addressSaved} />}
+            {tab === "Returns" && <ReturnForm inform={inform} />}
+            {tab === "Reviews" && <ReviewForm inform={inform} />}
+            <details className="account-api-details">
+              <summary>More {tab.toLowerCase()} actions</summary>
+              <OperationPanel inform={inform} defaultPath={operationPath} />
+            </details>
+          </section>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function AddressCard({ address }: { address: Row }) {
+  const lines = [
+    address["address_line1"],
+    address["address_line2"],
+    address["landmark"],
+    address["city"],
+    address["state"],
+    address["postal_code"],
+    address["country"],
+  ]
+    .filter(Boolean)
+    .map(String);
+  return (
+    <article className="account-address-card">
+      <MapPin size={19} />
+      <div>
+        <strong>{String(address["label"] ?? address["full_name"] ?? "Address")}</strong>
+        {Boolean(address["is_default"]) && <span className="account-default-badge">Default</span>}
+        <p>{lines.length ? lines.join(", ") : "Address details unavailable"}</p>
+        <small>
+          {String(address["full_name"] ?? "")}{" "}
+          {address["phone"] ? `· ${String(address["phone"])}` : ""}
+        </small>
+      </div>
+    </article>
+  );
+}
+
+function OrderSummary({ order }: { order: Row }) {
+  const number = String(
+    order["order_number"] ?? order["number"] ?? `#${String(order["id"] ?? "")}`,
+  );
+  const placed = order["created_at"]
+    ? new Date(String(order["created_at"])).toLocaleDateString()
+    : "Date unavailable";
+  const total = order["total"] ?? order["grand_total"] ?? order["payable"];
+  return (
+    <article className="recent-order-row">
+      <div>
+        <small>Order</small>
+        <strong>{number}</strong>
+      </div>
+      <div>
+        <small>Placed on</small>
+        <strong>{placed}</strong>
+      </div>
+      <div>
+        <small>Status</small>
+        <strong className="account-order-status">{String(order["status"] ?? "Pending")}</strong>
+      </div>
+      <div>
+        <small>Total</small>
+        <strong>{total == null ? "—" : money(total)}</strong>
+      </div>
+    </article>
+  );
+}
+
+function PasswordChangeForm({ inform }: { inform: (message: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    if (values.get("password") !== values.get("password_confirmation")) {
+      setError("The new password fields must match.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await services.profile.changePassword({
+        current_password: String(values.get("current_password")),
+        password: String(values.get("password")),
+        password_confirmation: String(values.get("password_confirmation")),
+      });
+      form.reset();
+      inform("Password changed successfully.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not change password.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="account-panel account-settings-panel">
+      <h3>Account settings</h3>
+      <p>Change the password used to sign in to your account.</p>
+      <form className="portal-form" onSubmit={submit}>
+        <Field label="Current password" name="current_password" type="password" required />
+        <Field label="New password" name="password" type="password" required />
+        <Field label="Confirm new password" name="password_confirmation" type="password" required />
+        <button className="portal-primary" disabled={busy}>
+          {busy ? "Updating…" : "Update password"}
+        </button>
+        {error && (
+          <p role="alert" className="portal-error">
+            {error}
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}
+function CheckoutArea({ inform }: { inform: (s: string) => void }) {
+  const [addresses, setAddresses] = useState<Row[]>([]);
+  const [addressId, setAddressId] = useState("");
+  const [coupon, setCoupon] = useState("");
+  const [quote, setQuote] = useState<Row | null>(null);
+  const [cart, setCart] = useState<unknown>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [placed, setPlaced] = useState<unknown>(null);
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      if (!getApiToken() || getApiPanel() !== "website") {
+        setError("Sign in with a website customer account to continue checkout.");
+        return;
+      }
+      try {
+        const cached = JSON.parse(localStorage.getItem("modora-cart") || "[]") as {
+          product: Row;
+          qty: number;
+        }[];
+        if (cached.length) {
+          await services.cart.merge(
+            cached.map((item) => ({ product_id: item.product["id"], quantity: item.qty })),
+          );
+          localStorage.removeItem("modora-cart");
+        }
+        const [remoteCart, remoteAddresses] = await Promise.all([
+          services.cart.get(),
+          services.addresses.list(),
+        ]);
+        if (!active) return;
+        setCart(remoteCart);
+        const list = rowsFrom(remoteAddresses);
+        setAddresses(list);
+        const defaultAddress = list.find((a) => a["is_default"]);
+        if (defaultAddress) setAddressId(String(defaultAddress["id"]));
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : "Could not load checkout.");
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
+  const preview = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = unwrap<Row>(
+        await services.checkout.preview(addressId || undefined, coupon || undefined),
+      );
+      setQuote(result);
+      if (result["can_place_order"] === false)
+        setError("Resolve the checkout issues shown above before placing the order.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not preview checkout.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const place = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!quote?.["can_place_order"]) {
+      setError("Refresh the checkout preview before placing an order.");
+      return;
+    }
+    const data = new FormData(e.currentTarget);
+    setBusy(true);
+    try {
+      const order = await services.orders.create({
+        address_id: Number(addressId),
+        payment_method: String(data.get("payment_method")),
+        coupon_code: coupon || undefined,
+        notes: String(data.get("notes") || ""),
+      });
+      setPlaced(order);
+      setCart(null);
+      await services.cart.clear();
+      inform("Order placed.");
+    } catch (error) {
+      inform(
+        error instanceof Error
+          ? error.message
+          : "Order placement failed. Check order history before retrying.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addressSaved = (message: string) => {
+    inform(message);
+    void services.addresses
+      .list()
+      .then((response) => {
+        const list = rowsFrom(response);
+        setAddresses(list);
+        const preferred = list.find((a) => a["is_default"]) ?? list[0];
+        if (preferred) setAddressId(String(preferred["id"]));
+      })
+      .catch(() => undefined);
+  };
+  return (
+    <section className="portal-card">
+      <h2>Checkout</h2>
+      {error && <p className="portal-error">{error}</p>}
+      {placed ? (
+        <>
+          <h3>Order placed</h3>
+          <DataView value={placed} />
+          <Link className="portal-primary" to="/portal/$page" params={{ page: "orders" }}>
+            View orders
+          </Link>
+        </>
+      ) : (
+        <>
+          <h3>Cart</h3>
+          <DataView value={cart} />
+          {addresses.length === 0 && <AddressForm onSaved={addressSaved} />}
+          <form className="portal-form" onSubmit={place}>
+            <label>
+              Delivery address
+              <select
+                value={addressId}
+                onChange={(e) => {
+                  setAddressId(e.target.value);
+                  setQuote(null);
+                }}
+                required
+              >
+                <option value="">Select an address</option>
+                {addresses.map((a) => (
+                  <option key={String(a["id"])} value={String(a["id"])}>
+                    {String(a["label"] ?? a["full_name"])} · {String(a["address_line1"] ?? "")}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Coupon code (optional)
+              <input
+                value={coupon}
+                onChange={(e) => {
+                  setCoupon(e.target.value);
+                  setQuote(null);
+                }}
+              />
+            </label>
+            <label>
+              Payment method
+              <select name="payment_method">
+                <option value="cod">Cash on delivery</option>
+                <option value="upi">UPI</option>
+                <option value="card">Card</option>
+                <option value="netbanking">Net banking</option>
+              </select>
+            </label>
+            <Field label="Order notes" name="notes" />
+            <button
+              type="button"
+              className="portal-secondary"
+              disabled={!addressId || busy}
+              onClick={() => void preview()}
+            >
+              {busy ? "Checking…" : "Refresh order preview"}
+            </button>
+            {quote && (
+              <>
+                <h3>Server checkout quote</h3>
+                <DataView value={quote} />
+              </>
+            )}
+            <button className="portal-primary" disabled={busy || !quote?.["can_place_order"]}>
+              {busy ? "Submitting…" : "Place order"}
+            </button>
+            <small>Order totals and eligibility are determined by the API.</small>
+          </form>
+        </>
+      )}
+    </section>
+  );
+}
+function AddressForm({
+  onSaved,
+  compact = false,
+}: {
+  onSaved: (s: string) => void;
+  compact?: boolean;
+}) {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const d = new FormData(e.currentTarget);
+    const body = { ...Object.fromEntries(d.entries()), is_default: d.get("is_default") === "1" };
+    try {
+      await services.addresses.create(body);
+      onSaved("Address saved.");
+    } catch (error) {
+      onSaved(error instanceof Error ? error.message : "Address save failed.");
+    }
+  };
+  const form = (
+    <form className="portal-form" onSubmit={submit}>
+      {[
+        "label",
+        "full_name",
+        "phone",
+        "address_line1",
+        "address_line2",
+        "landmark",
+        "city",
+        "state",
+        "postal_code",
+        "country",
+      ].map((name) => (
+        <Field
+          key={name}
+          label={name.replaceAll("_", " ")}
+          name={name}
+          required={!["address_line2", "landmark"].includes(name)}
+        />
+      ))}
+      <label>
+        <input type="checkbox" name="is_default" value="1" /> Default address
+      </label>
+      <button className="portal-primary">Save address</button>
+    </form>
+  );
+  if (compact) return form;
+  return (
+    <details className="portal-card">
+      <summary>Add address</summary>
+      {form}
+    </details>
+  );
+}
+function ReturnForm({ inform }: { inform: (s: string) => void }) {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const d = new FormData(e.currentTarget);
+    try {
+      const result = await services.returns.create({
+        order_item_id: Number(d.get("order_item_id")),
+        reason: String(d.get("reason")),
+      });
+      inform(`Return requested: ${json(unwrap(result))}`);
+    } catch (error) {
+      inform(error instanceof Error ? error.message : "Return request failed.");
+    }
+  };
+  return (
+    <details>
+      <summary>Request a return</summary>
+      <form className="portal-form" onSubmit={submit}>
+        <Field label="Delivered order item ID" name="order_item_id" type="number" required />
+        <label>
+          Reason
+          <textarea name="reason" required maxLength={2000} />
+        </label>
+        <button className="portal-primary">Submit return request</button>
+      </form>
+    </details>
+  );
+}
+function ReviewForm({ inform }: { inform: (s: string) => void }) {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const d = new FormData(e.currentTarget);
+    try {
+      await services.reviews.create({
+        product_id: Number(d.get("product_id")),
+        rating: Number(d.get("rating")),
+        title: String(d.get("title")),
+        comment: String(d.get("comment")),
+      });
+      inform("Review submitted.");
+    } catch (error) {
+      inform(error instanceof Error ? error.message : "Review submission failed.");
+    }
+  };
+  return (
+    <details>
+      <summary>Write a review</summary>
+      <form className="portal-form" onSubmit={submit}>
+        <Field label="Product ID" name="product_id" type="number" required />
+        <label>
+          Rating
+          <select name="rating">
+            <option value="5">5</option>
+            <option value="4">4</option>
+            <option value="3">3</option>
+            <option value="2">2</option>
+            <option value="1">1</option>
+          </select>
+        </label>
+        <Field label="Title" name="title" required />
+        <label>
+          Comment
+          <textarea name="comment" required maxLength={5000} />
+        </label>
+        <button className="portal-primary">Submit review</button>
+      </form>
+    </details>
+  );
+}
+
+function ResourcePanel({
+  title,
+  endpoint,
+  params,
+}: {
+  title: string;
+  endpoint: string;
+  params?: Record<string, string | number>;
+}) {
+  const [value, setValue] = useState<unknown>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(1);
+  const paginated =
+    /^(admin\/(vendors|products|categories|customers|orders|coupons|returns|reviews)|vendor\/(products|orders|reviews))$/.test(
+      endpoint,
+    );
+  const paramsText = params ? JSON.stringify(params) : "";
+  const load = useCallback(async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const search = new URLSearchParams(
+        Object.entries(JSON.parse(paramsText || "{}") as Record<string, string | number>).map(
+          ([k, v]) => [k, String(v)],
+        ),
+      );
+      if (paginated) search.set("page", String(page));
+      const query = `?${search}`;
+      const result = await apiRequest(`/${endpoint}${query}`);
+      setValue(result);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Request failed.");
+    } finally {
+      setBusy(false);
+    }
+  }, [endpoint, page, paginated, paramsText]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const meta =
+    value && typeof value === "object" && "meta" in value
+      ? (value as { meta?: Row }).meta
+      : undefined;
+  const lastPage = Number(meta?.["last_page"] ?? 1);
+  return (
+    <section className="portal-card">
+      <div className="studio-title">
+        <h2>{title}</h2>
+        <button className="portal-secondary" onClick={() => void load()}>
+          <RefreshCw size={15} /> Refresh
+        </button>
+      </div>
+      {busy ? (
+        <p>Loading…</p>
+      ) : error ? (
+        <p className="portal-error">{error}</p>
+      ) : (
+        <>
+          <DataView value={value} />
+          {paginated && lastPage > 1 && (
+            <div className="portal-pagination">
+              <button
+                className="portal-secondary"
+                disabled={page <= 1}
+                onClick={() => setPage(page - 1)}
+              >
+                Previous
+              </button>
+              <span>
+                Page {page} of {lastPage}
+              </span>
+              <button
+                className="portal-secondary"
+                disabled={page >= lastPage}
+                onClick={() => setPage(page + 1)}
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+function DataView({ value }: { value: unknown }) {
+  if (value == null) return <p className="portal-muted">No data loaded.</p>;
+  const rows = rowsFrom(value);
+  if (rows.length) {
+    const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))].slice(0, 10);
+    return (
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              {keys.map((k) => (
+                <th key={k}>{k.replaceAll("_", " ")}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={String(row["id"] ?? i)}>
+                {keys.map((k) => (
+                  <td key={k}>{display(row[k])}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  return <pre className="api-json">{json(value)}</pre>;
+}
+function OperationPanel({
+  inform,
+  defaultPath = "",
+}: {
+  inform: (s: string) => void;
+  defaultPath?: string;
+}) {
+  const [method, setMethod] = useState("GET");
+  const [path, setPath] = useState(defaultPath);
+  const [body, setBody] = useState("{}");
+  const [result, setResult] = useState<unknown>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setPath(defaultPath), [defaultPath]);
+  const run = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const parsed = method === "GET" || method === "DELETE" ? undefined : JSON.parse(body);
+      if (method === "DELETE" && !window.confirm("Delete this API resource?")) return;
+      const output = await apiRequest(path.replace(/^\//, ""), {
+        method,
+        ...(parsed === undefined ? {} : { body: JSON.stringify(parsed) }),
+      });
+      if (/\/invoice(?:\?|$)/.test(path) && typeof output === "string") {
+        const url = URL.createObjectURL(new Blob([output], { type: "text/html" }));
+        window.open(url, "_blank", "noopener");
+        window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+        setResult("Invoice opened in a new tab.");
+      } else if (/format=csv/.test(path) && typeof output === "string") {
+        const url = URL.createObjectURL(new Blob([output], { type: "text/csv" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "marketplace-report.csv";
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setResult("CSV report downloaded.");
+      } else setResult(output ?? "Request completed (204 No Content).");
+      inform("API request completed.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "API request failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <form className="portal-form" onSubmit={run}>
+        <label>
+          Method
+          <select value={method} onChange={(e) => setMethod(e.target.value)}>
+            {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Path (relative to /api/v1/)
+          <input value={path} onChange={(e) => setPath(e.target.value)} />
+        </label>
+        <label>
+          JSON body
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={5} />
+        </label>
+        <button className="portal-primary" disabled={busy}>
+          {busy ? "Sending…" : "Send API request"}
+        </button>
+      </form>
+      {error && <p className="portal-error">{error}</p>}
+      {result != null && <DataView value={result} />}
+    </>
+  );
+}

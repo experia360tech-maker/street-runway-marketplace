@@ -29,14 +29,33 @@ import promoSale from "@/assets/products/black-blazer.jpg";
 import promoVendor from "@/assets/products/ivory-kurta.jpg";
 
 export const img = {
-  linenDress, blackBlazer, ivoryKurta, satinCami, menLinenShirt, menBomber, menGraphicTee,
-  menTrousers, kidsCoord, kidsDress, sneakers, blockHeels, loafers, leatherTote, sunglasses,
-  watch, lipstick, perfume,
+  linenDress,
+  blackBlazer,
+  ivoryKurta,
+  satinCami,
+  menLinenShirt,
+  menBomber,
+  menGraphicTee,
+  menTrousers,
+  kidsCoord,
+  kidsDress,
+  sneakers,
+  blockHeels,
+  loafers,
+  leatherTote,
+  sunglasses,
+  watch,
+  lipstick,
+  perfume,
 };
 
 export const categoryImages = {
-  women: catWomen, men: catMen, kids: catKids, footwear: catFootwear,
-  accessories: catAccessories, beauty: catBeauty,
+  women: catWomen,
+  men: catMen,
+  kids: catKids,
+  footwear: catFootwear,
+  accessories: catAccessories,
+  beauty: catBeauty,
 };
 
 export const marketingImages = { hero, promoSale, promoVendor };

@@ -1,104 +1,1220 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowRight, Check, ChevronDown, Heart, Menu, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, Star, UserRound, X } from "lucide-react";
-import { categories, announcements, brands, coupons, testimonials, vendors } from "@/data/catalog";
-import { products } from "@/data/products";
+import {
+  ArrowDown,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Heart,
+  Menu,
+  Minus,
+  Plus,
+  Search,
+  ShoppingBag,
+  SlidersHorizontal,
+  Star,
+  UserRound,
+  X,
+} from "lucide-react";
 import { marketingImages } from "@/data/images";
-import type { Product } from "@/types";
+import { BrandLogo } from "@/components/brand-logo";
+import type { Category, Product } from "@/types";
+import { services } from "@/lib/api";
+import { getApiPanel, getApiToken } from "@/lib/api";
 
 export const Route = createFileRoute("/")({
-  head: () => ({ meta: [{ title: "Street Runway — Style, with a story" }, { name: "description", content: "Shop independent Indian fashion labels, thoughtfully curated for every day." }] }),
+  head: () => ({
+    meta: [
+      { title: "Street Runway" },
+      {
+        name: "description",
+        content: "Shop independent Indian fashion labels, thoughtfully curated for every day.",
+      },
+    ],
+  }),
   component: Index,
 });
 
 const money = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 
+function mapProduct(value: unknown): Product | null {
+  if (typeof value !== "object" || value === null) return null;
+  const row = value as Record<string, unknown>;
+  const name = String(row["name"] ?? "").trim();
+  const price = Number(row["price"]);
+  if (!name || !Number.isFinite(price)) return null;
+  const imagesValue = row["images"] ?? row["image"] ?? row["primary_image_url"];
+  const images = Array.isArray(imagesValue)
+    ? imagesValue.map(String)
+    : typeof imagesValue === "string"
+      ? [imagesValue]
+      : [];
+  const categoryData = row["category"];
+  const categoryRecord =
+    typeof categoryData === "object" && categoryData !== null
+      ? (categoryData as Record<string, unknown>)
+      : undefined;
+  const vendorData = row["vendor"];
+  const vendorRecord =
+    typeof vendorData === "object" && vendorData !== null
+      ? (vendorData as Record<string, unknown>)
+      : undefined;
+  const category = String(
+    categoryRecord?.["slug"] ?? categoryRecord?.["name"] ?? categoryData ?? "",
+  ).toLowerCase();
+  if (!category) return null;
+  const normalizedCategory = category as Product["category"];
+  return {
+    id: String(row["id"]),
+    slug: String(row["slug"] ?? row["id"]),
+    name,
+    brand: String(
+      row["brand"] ??
+        vendorRecord?.["business_name"] ??
+        vendorRecord?.["store_name"] ??
+        vendorRecord?.["name"] ??
+        "",
+    ),
+    vendorId: String(row["vendor_id"] ?? vendorRecord?.["id"] ?? ""),
+    category: normalizedCategory,
+    subcategory: String(row["subcategory"] ?? ""),
+    gender: String(row["gender"] ?? normalizedCategory) as Product["gender"],
+    price,
+    mrp: Number(row["mrp"] ?? row["compare_at_price"] ?? price),
+    rating: Number(row["rating"] ?? 0),
+    reviewCount: Number(row["review_count"] ?? row["reviews_count"] ?? 0),
+    images,
+    colors: Array.isArray(row["colors"])
+      ? row["colors"].map((color) =>
+          typeof color === "string"
+            ? { name: color, hex: "" }
+            : (color as Product["colors"][number]),
+        )
+      : row["variant_color"]
+        ? [{ name: String(row["variant_color"]), hex: "" }]
+        : [],
+    sizes: Array.isArray(row["sizes"])
+      ? row["sizes"].map(String)
+      : row["variant_size"]
+        ? [String(row["variant_size"])]
+        : [],
+    description: String(row["description"] ?? ""),
+    highlights: Array.isArray(row["highlights"]) ? row["highlights"].map(String) : [],
+    specs:
+      typeof row["specs"] === "object" && row["specs"] !== null
+        ? (row["specs"] as Record<string, string>)
+        : {},
+    tags: [
+      ...(Array.isArray(row["tags"]) ? (row["tags"] as Product["tags"]) : []),
+      ...(row["is_new"] === true ? ["new" as const] : []),
+    ],
+    createdAt: String(row["created_at"] ?? ""),
+    popularity: Number(row["popularity"] ?? 0),
+    ...(row["stock"] == null ? {} : { stock: Number(row["stock"]) }),
+    ...(row["in_stock"] == null && row["stock"] == null
+      ? {}
+      : { inStock: Boolean(row["in_stock"] ?? Number(row["stock"] ?? 0) > 0) }),
+    ...(Array.isArray(row["variants"])
+      ? {
+          variants: row["variants"]
+            .map(mapProduct)
+            .filter((item): item is Product => item !== null),
+        }
+      : {}),
+  };
+}
+function mapCart(value: unknown, catalog: Product[]) {
+  const envelope = value as { data?: { items?: unknown[] } };
+  const items = envelope?.data?.items ?? [];
+  return items.flatMap((raw) => {
+    if (!raw || typeof raw !== "object") return [];
+    const row = raw as Record<string, unknown>;
+    const product =
+      mapProduct(row["product"]) ?? catalog.find((p) => p.id === String(row["product_id"]));
+    return product
+      ? [{ product, qty: Number(row["quantity"] ?? 1), cartItemId: String(row["id"]) }]
+      : [];
+  });
+}
+
 function Index() {
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [latest, setLatest] = useState<Product[]>([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState("");
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("featured");
   const [saleOnly, setSaleOnly] = useState(false);
   const [selected, setSelected] = useState<Product | null>(null);
-  const [cart, setCart] = useState<{ product: Product; qty: number }[]>(() => { try { return typeof window === "undefined" ? [] : JSON.parse(localStorage.getItem("sr-cart") || "[]"); } catch { return []; } });
-  const [wishlist, setWishlist] = useState<string[]>(() => { try { return typeof window === "undefined" ? [] : JSON.parse(localStorage.getItem("sr-wishlist") || "[]"); } catch { return []; } });
+  const [cart, setCart] = useState<{ product: Product; qty: number; cartItemId?: string }[]>(() => {
+    try {
+      return typeof window === "undefined"
+        ? []
+        : JSON.parse(localStorage.getItem("modora-cart") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const [wishlist, setWishlist] = useState<string[]>(() => {
+    try {
+      return typeof window === "undefined"
+        ? []
+        : JSON.parse(localStorage.getItem("modora-wishlist") || "[]");
+    } catch {
+      return [];
+    }
+  });
   const [cartOpen, setCartOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [toast, setToast] = useState("");
-  const [checkout, setCheckout] = useState(false);
-  const [couponCode, setCouponCode] = useState("");
-  const [couponDiscount, setCouponDiscount] = useState(0);
-  const [couponMessage, setCouponMessage] = useState("");
+  useEffect(() => {
+    let active = true;
+    services.categories
+      .list<unknown>()
+      .then((response) => {
+        const payload = response as { data?: unknown[] };
+        const flatten = (entries: unknown[]): Category[] =>
+          entries.flatMap((entry) => {
+            if (!entry || typeof entry !== "object") return [];
+            const row = entry as Record<string, unknown>;
+            const slug = String(row["slug"] ?? "");
+            const children = Array.isArray(row["children"]) ? flatten(row["children"]) : [];
+            const image = typeof row["image"] === "string" ? row["image"] : "";
+            return slug
+              ? [
+                  {
+                    slug: slug as Category["slug"],
+                    name: String(row["name"] ?? slug),
+                    tagline: String(row["description"] ?? ""),
+                    image,
+                    subcategories: children.map((child) => child.name),
+                  },
+                  ...children,
+                ]
+              : children;
+          });
+        if (active)
+          setCategories(flatten(payload.data ?? (Array.isArray(response) ? response : [])));
+      })
+      .catch(() => {
+        if (active) setCategories([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    services.products
+      .list<unknown>({
+        per_page: 50,
+        ...(query ? { search: query } : {}),
+        ...(category !== "All" ? { category: category.toLowerCase() } : {}),
+        ...(sort !== "featured"
+          ? {
+              sort:
+                sort === "price-low"
+                  ? "price_asc"
+                  : sort === "price-high"
+                    ? "price_desc"
+                    : "rating",
+            }
+          : {}),
+      })
+      .then((response) => {
+        const rows = Array.isArray(response) ? response : (response as { data?: unknown[] })?.data;
+        if (!Array.isArray(rows))
+          throw new Error("The products API returned an unexpected response.");
+        const mapped = rows
+          .map(mapProduct)
+          .filter((product): product is Product => product !== null);
+        if (active) {
+          setProducts(mapped);
+          if (getApiToken() && getApiPanel() === "website") {
+            void services.cart
+              .get<unknown>()
+              .then((remote) => setCart(mapCart(remote, mapped)))
+              .catch(() => undefined);
+          }
+          setCart((current) => {
+            const fresh = current.flatMap((item) => {
+              const product = mapped.find((candidate) => candidate.id === item.product.id);
+              return product
+                ? [
+                    {
+                      product,
+                      qty: item.qty,
+                      ...(item.cartItemId ? { cartItemId: item.cartItemId } : {}),
+                    },
+                  ]
+                : [];
+            });
+            localStorage.setItem("modora-cart", JSON.stringify(fresh));
+            return fresh;
+          });
+          setWishlist((current) => {
+            const fresh = current.filter((id) => mapped.some((product) => product.id === id));
+            localStorage.setItem("modora-wishlist", JSON.stringify(fresh));
+            return fresh;
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        if (active)
+          setProductsError(error instanceof Error ? error.message : "Could not load products.");
+      })
+      .finally(() => {
+        if (active) setProductsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [category, query, sort]);
+  useEffect(() => {
+    let active = true;
+    services.products
+      .latest<unknown>({ per_page: 8 })
+      .then((response) => {
+        const payload = response as { data?: unknown[] };
+        if (active)
+          setLatest((payload.data ?? []).map(mapProduct).filter((p): p is Product => p !== null));
+      })
+      .catch(() => {
+        if (active) setLatest([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!getApiToken() || getApiPanel() !== "website") return;
+    services.wishlist
+      .ids<unknown>()
+      .then((response) => {
+        const payload = response as { data?: unknown[] };
+        const ids = (payload.data ?? []).map(String);
+        setWishlist(ids);
+        localStorage.setItem("modora-wishlist", JSON.stringify(ids));
+      })
+      .catch(() => undefined);
+  }, []);
   const filtered = useMemo(() => {
-    let list = products.filter(p => (category === "All" || p.category === category.toLowerCase()) && (!saleOnly || p.tags.includes("sale")) && (!query || `${p.name} ${p.brand} ${p.category}`.toLowerCase().includes(query.toLowerCase())));
-    if (sort === "price-low") list = [...list].sort((a,b) => a.price-b.price);
-    if (sort === "price-high") list = [...list].sort((a,b) => b.price-a.price);
-    if (sort === "rating") list = [...list].sort((a,b) => b.rating-a.rating);
+    let list = products.filter(
+      (p) =>
+        (category === "All" || p.category === category.toLowerCase()) &&
+        (!saleOnly || p.tags.includes("sale")) &&
+        (!query ||
+          `${p.name} ${p.brand} ${p.category}`.toLowerCase().includes(query.toLowerCase())),
+    );
+    if (sort === "price-low") list = [...list].sort((a, b) => a.price - b.price);
+    if (sort === "price-high") list = [...list].sort((a, b) => b.price - a.price);
+    if (sort === "rating") list = [...list].sort((a, b) => b.rating - a.rating);
     return list;
   }, [category, query, saleOnly, sort]);
   const total = cart.reduce((sum, item) => sum + item.product.price * item.qty, 0);
-  useEffect(() => { localStorage.setItem("sr-cart", JSON.stringify(cart)); }, [cart]);
-  const applyCoupon = () => { const offer = coupons.find(c => c.code === couponCode.trim().toUpperCase() && c.active && total >= c.minOrder); if (!offer) { setCouponDiscount(0); setCouponMessage("Code is invalid or your order does not meet its minimum."); return; } const discount = offer.type === "flat" ? offer.value : Math.min(Math.round(total * offer.value / 100), offer.maxDiscount ?? total); setCouponDiscount(discount); setCouponMessage(`${offer.code} applied — ${money(discount)} off`); };
-  const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2200); };
-  const addCart = (product: Product, quantity = 1) => { setCart(items => { const found = items.find(x => x.product.id === product.id); return found ? items.map(x => x.product.id === product.id ? { ...x, qty: x.qty + quantity } : x) : [...items, { product, qty: quantity }]; }); setCartOpen(true); };
-  const toggleWish = (id: string) => { setWishlist(current => { const next = current.includes(id) ? current.filter(x => x !== id) : [...current, id]; localStorage.setItem("sr-wishlist", JSON.stringify(next)); return next; }); };
+  useEffect(() => {
+    localStorage.removeItem("sr-cart");
+    localStorage.removeItem("sr-wishlist");
+    localStorage.setItem("modora-cart", JSON.stringify(cart));
+  }, [cart]);
+  const notify = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 2200);
+  };
+  const addCart = (product: Product, quantity = 1) => {
+    if (getApiToken() && getApiPanel() === "website") {
+      void services.cart
+        .add(product.id, quantity)
+        .then(async () => {
+          const response = await services.cart.get<unknown>();
+          setCart(mapCart(response, products));
+          setCartOpen(true);
+        })
+        .catch((error) =>
+          notify(error instanceof Error ? error.message : "Could not update cart."),
+        );
+      return;
+    }
+    setCart((items) => {
+      const found = items.find((x) => x.product.id === product.id);
+      return found
+        ? items.map((x) => (x.product.id === product.id ? { ...x, qty: x.qty + quantity } : x))
+        : [...items, { product, qty: quantity }];
+    });
+    setCartOpen(true);
+  };
+  const refreshRemoteCart = async () =>
+    setCart(mapCart(await services.cart.get<unknown>(), products));
+  const changeQuantity = (
+    item: { product: Product; qty: number; cartItemId?: string },
+    quantity: number,
+  ) => {
+    if (item.cartItemId && getApiToken() && getApiPanel() === "website") {
+      void services.cart
+        .update(item.cartItemId, quantity)
+        .then(refreshRemoteCart)
+        .catch((error) =>
+          notify(error instanceof Error ? error.message : "Could not update cart."),
+        );
+    } else
+      setCart((items) =>
+        items.map((x) =>
+          x.product.id === item.product.id ? { ...x, qty: Math.max(1, quantity) } : x,
+        ),
+      );
+  };
+  const removeCartItem = (item: { product: Product; qty: number; cartItemId?: string }) => {
+    if (item.cartItemId && getApiToken() && getApiPanel() === "website") {
+      void services.cart
+        .remove(item.cartItemId)
+        .then(refreshRemoteCart)
+        .catch((error) =>
+          notify(error instanceof Error ? error.message : "Could not remove cart item."),
+        );
+    } else setCart((items) => items.filter((x) => x.product.id !== item.product.id));
+  };
+  const toggleWish = (productId: string) => {
+    if (getApiToken() && getApiPanel() === "website") {
+      const wished = wishlist.includes(productId);
+      void (wished ? services.wishlist.remove(productId) : services.wishlist.add(productId))
+        .then(() =>
+          setWishlist((current) => {
+            const next = wished ? current.filter((x) => x !== productId) : [...current, productId];
+            localStorage.setItem("modora-wishlist", JSON.stringify(next));
+            return next;
+          }),
+        )
+        .catch((error) =>
+          notify(error instanceof Error ? error.message : "Could not update wishlist."),
+        );
+      return;
+    }
+    setWishlist((current) => {
+      const next = current.includes(productId)
+        ? current.filter((x) => x !== productId)
+        : [...current, productId];
+      localStorage.setItem("modora-wishlist", JSON.stringify(next));
+      return next;
+    });
+  };
+  const openProduct = async (product: Product) => {
+    setSelected(product);
+    try {
+      const detail = mapProduct(unwrapProduct(await services.products.show<unknown>(product.slug)));
+      if (detail) setSelected(detail);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not load product details.");
+    }
+    if (getApiToken() && getApiPanel() === "website")
+      void services.recentlyViewed.add(product.id).catch(() => undefined);
+  };
 
-  return <div className="shop-shell">
-    <div className="announcement"><span>✳</span> {announcements[0]} <span className="announce-divider">·</span> {announcements[1]} <a href="#products">Shop now <ArrowRight size={12}/></a></div>
-    <header className="site-header">
-      <button className="icon-button mobile-only" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Open menu"><Menu size={21}/></button>
-      <a className="wordmark" href="#top">street<span>runway</span><i>®</i><small>STYLE, WITH A STORY</small></a>
-      <nav className={mobileMenu ? "main-nav open" : "main-nav"}>
-        {categories.map(c => <button key={c.slug} onClick={() => { setCategory(c.name); setMobileMenu(false); document.querySelector("#products")?.scrollIntoView({behavior:"smooth"}); }}>{c.name}</button>)}
-        <button className="nav-sale" onClick={() => { setSaleOnly(true); document.querySelector("#products")?.scrollIntoView({behavior:"smooth"}); }}>Sale</button>
-        <Link className="mobile-seller-login" to="/portal/login">Seller sign in</Link>
-      </nav>
-      <div className="header-actions"><label className="search-box"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search styles, labels…"/><kbd>⌘ K</kbd></label><Link className="seller-header-link" to="/portal/vendor-apply">Sell with us</Link><Link className="seller-signin-link" to="/portal/login">Seller sign in</Link><Link className="icon-button" aria-label="Account" to="/portal/account"><UserRound size={19}/></Link><Link className="icon-button" aria-label="Wishlist" to="/portal/wishlist"><Heart size={20}/><sup>{wishlist.length}</sup></Link><button className="icon-button" aria-label="Cart" onClick={() => setCartOpen(true)}><ShoppingBag size={20}/><sup>{cart.reduce((n,x) => n+x.qty,0)}</sup></button></div>
-    </header>
+  function unwrapProduct(value: unknown): unknown {
+    return value && typeof value === "object" && "data" in value
+      ? (value as { data: unknown }).data
+      : value;
+  }
 
-    <main id="top">
-      <section className="hero">
-        <img src={marketingImages.hero} alt="Model in an elegant neutral look"/>
-        <div className="hero-shade"/><div className="hero-copy"><span className="eyebrow light">THE NEW INDIAN WARDROBE</span><h1>Wear what<br/><em>moves you.</em></h1><p>Independent labels. Considered pieces.<br/>A little more you, in every outfit.</p><button className="button button-light" onClick={() => document.querySelector("#products")?.scrollIntoView({behavior:"smooth"})}>Explore the edit <ArrowRight size={16}/></button><div className="hero-count"><b>01</b><span/> 03</div></div>
-        <div className="hero-note"><span>CURATED IN INDIA</span><b>For the way<br/>you really live.</b></div>
-      </section>
+  return (
+    <div className="shop-shell">
+      <div className="announcement">
+        <span>✳</span> Thoughtfully chosen fashion, from independent labels{" "}
+        <a href="#products">
+          Shop now <ArrowRight size={12} />
+        </a>
+      </div>
+      <header className="site-header">
+        <button
+          className="icon-button mobile-only"
+          onClick={() => setMobileMenu(!mobileMenu)}
+          aria-label="Open menu"
+        >
+          <Menu size={21} />
+        </button>
+        <BrandLogo className="site-brand" tagline />
+        <nav className={mobileMenu ? "main-nav open" : "main-nav"}>
+          {categories.map((c) => (
+            <button
+              key={c.slug}
+              onClick={() => {
+                setCategory(c.name);
+                setMobileMenu(false);
+                document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
+              {c.name}
+            </button>
+          ))}
+          <button
+            className="nav-sale"
+            onClick={() => {
+              setSaleOnly(true);
+              document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" });
+            }}
+          >
+            Sale
+          </button>
+          <Link className="mobile-seller-login" to="/portal/$page" params={{ page: "login" }}>
+            Seller sign in
+          </Link>
+        </nav>
+        <div className="header-actions">
+          <label className="search-box">
+            <Search size={16} />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search styles, labels…"
+            />
+            <kbd>⌘ K</kbd>
+          </label>
+          <Link className="seller-header-link" to="/portal/$page" params={{ page: "vendor-apply" }}>
+            Sell with us
+          </Link>
+          <Link className="seller-signin-link" to="/portal/$page" params={{ page: "login" }}>
+            Seller sign in
+          </Link>
+          <Link
+            className="icon-button"
+            aria-label="Account"
+            to="/portal/$page"
+            params={{ page: "account" }}
+          >
+            <UserRound size={19} />
+          </Link>
+          <Link
+            className="icon-button"
+            aria-label="Wishlist"
+            to="/portal/$page"
+            params={{ page: "wishlist" }}
+          >
+            <Heart size={20} />
+            <sup>{wishlist.length}</sup>
+          </Link>
+          <button className="icon-button" aria-label="Cart" onClick={() => setCartOpen(true)}>
+            <ShoppingBag size={20} />
+            <sup>{cart.reduce((n, x) => n + x.qty, 0)}</sup>
+          </button>
+        </div>
+      </header>
 
-      <section className="trust-strip"><span><i>✳</i> Independent Indian labels</span><span><i>✳</i> Thoughtful, quality pieces</span><span><i>✳</i> Easy 15-day returns</span><span><i>✳</i> Free shipping over ₹999</span></section>
+      <main id="top">
+        <section className="hero">
+          <img src={marketingImages.hero} alt="Model in an elegant neutral look" />
+          <div className="hero-shade" />
+          <div className="hero-copy">
+            <span className="eyebrow light">THE NEW INDIAN WARDROBE</span>
+            <h1>
+              Wear what
+              <br />
+              <em>moves you.</em>
+            </h1>
+            <p>
+              Independent labels. Considered pieces.
+              <br />A little more you, in every outfit.
+            </p>
+            <button
+              className="button button-light"
+              onClick={() =>
+                document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" })
+              }
+            >
+              Explore the edit <ArrowRight size={16} />
+            </button>
+            <div className="hero-count">
+              <b>01</b>
+              <span /> 03
+            </div>
+          </div>
+          <div className="hero-note">
+            <span>CURATED IN INDIA</span>
+            <b>
+              For the way
+              <br />
+              you really live.
+            </b>
+          </div>
+        </section>
 
-      <section className="section categories-section"><div className="section-heading"><div><span className="eyebrow">FIND YOUR FEEL</span><h2>Explore the <em>departments</em></h2></div><button className="text-link" onClick={() => {setCategory("All"); document.querySelector("#products")?.scrollIntoView({behavior:"smooth"});}}>View everything <ArrowRight size={15}/></button></div>
-        <div className="category-grid">{categories.map((c,i)=><button className="category-tile" key={c.slug} onClick={()=>{setCategory(c.name);document.querySelector("#products")?.scrollIntoView({behavior:"smooth"});}}><img src={c.image} alt=""/><span className="category-number">0{i+1}</span><span className="category-title">{c.name}<ArrowRight size={17}/></span><small>{c.tagline}</small></button>)}</div>
-      </section>
+        <section className="trust-strip">
+          <span>
+            <i>✳</i> Discover fashion
+          </span>
+          <span>
+            <i>✳</i> Explore new labels
+          </span>
+          <span>
+            <i>✳</i> Find your style
+          </span>
+          <span>
+            <i>✳</i> Shop the collection
+          </span>
+        </section>
 
-      <section className="editorial-banner"><img src={marketingImages.promoSale} alt="Tailored black blazer"/><div className="editorial-overlay"/><div className="editorial-copy"><span className="eyebrow light">THE GOOD THINGS, ON SALE</span><h2>Good style.<br/><em>Better price.</em></h2><p>Pieces to keep, at prices to love.</p><button className="button button-light" onClick={()=>{setSaleOnly(true);document.querySelector("#products")?.scrollIntoView({behavior:"smooth"});}}>Shop the sale <ArrowRight size={16}/></button></div><span className="banner-stamp">UP TO<br/><b>40%</b><br/>OFF</span></section>
+        <section className="section categories-section">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">FIND YOUR FEEL</span>
+              <h2>
+                Explore the <em>departments</em>
+              </h2>
+            </div>
+            <button
+              className="text-link"
+              onClick={() => {
+                setCategory("All");
+                document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
+              View everything <ArrowRight size={15} />
+            </button>
+          </div>
+          <div className="category-grid">
+            {categories.map((c, i) => (
+              <button
+                className="category-tile"
+                key={c.slug}
+                onClick={() => {
+                  setCategory(c.name);
+                  document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" });
+                }}
+              >
+                {c.image ? <img src={c.image} alt="" /> : <span className="category-image-empty" />}
+                <span className="category-number">0{i + 1}</span>
+                <span className="category-title">
+                  {c.name}
+                  <ArrowRight size={17} />
+                </span>
+                <small>{c.tagline}</small>
+              </button>
+            ))}
+          </div>
+        </section>
 
-      <section className="section products-section" id="products"><div className="section-heading"><div><span className="eyebrow">A FEW VERY GOOD FINDS</span><h2>{saleOnly ? "The sale " : category === "All" ? "Just landed & " : `${category} `}<em>{saleOnly ? "edit" : "loved"}</em></h2><p className="section-subtitle">Thoughtfully picked from independent labels across India.</p></div><a className="text-link desktop-link" href="#brands">Meet our labels <ArrowRight size={15}/></a></div>
-        <div className="product-toolbar"><div className="filter-chips"><button className={category==="All"?"chip active":"chip"} onClick={()=>setCategory("All")}>All pieces <span>{products.length}</span></button>{categories.map(c=><button className={category===c.name?"chip active":"chip"} key={c.slug} onClick={()=>setCategory(c.name)}>{c.name}</button>)}<button className={saleOnly?"chip sale-chip active":"chip sale-chip"} onClick={()=>setSaleOnly(!saleOnly)}>On sale</button></div><label className="sort-select"><SlidersHorizontal size={15}/><select value={sort} onChange={e=>setSort(e.target.value)}><option value="featured">Featured</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option><option value="rating">Top rated</option></select><ChevronDown size={14}/></label></div>
-        <div className="product-grid">{filtered.slice(0,12).map(p=><ProductCard key={p.id} product={p} wished={wishlist.includes(p.id)} onWish={()=>toggleWish(p.id)} onOpen={()=>setSelected(p)} onAdd={()=>addCart(p)}/>)}</div>{filtered.length===0&&<div className="empty-state">No pieces found. Try another search.</div>}
-        {filtered.length>12&&<button className="button button-outline load-more" onClick={()=>notify("You’re all caught up with the latest edit.")}>Discover more <ArrowDown size={15}/></button>}
-      </section>
+        <section className="editorial-banner">
+          <img src={marketingImages.promoSale} alt="Tailored black blazer" />
+          <div className="editorial-overlay" />
+          <div className="editorial-copy">
+            <span className="eyebrow light">THE LATEST EDIT</span>
+            <h2>
+              Good style.
+              <br />
+              <em>Your way.</em>
+            </h2>
+            <p>Explore products from the marketplace.</p>
+            <button
+              className="button button-light"
+              onClick={() => {
+                setSaleOnly(false);
+                document.querySelector("#products")?.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
+              Explore products <ArrowRight size={16} />
+            </button>
+          </div>
+          <span className="banner-stamp">
+            THE
+            <br />
+            <b>EDIT</b>
+          </span>
+        </section>
 
-      <section className="brand-section" id="brands"><div className="section-heading"><div><span className="eyebrow">GOOD PEOPLE, GOOD CLOTHES</span><h2>Meet the <em>makers</em></h2></div><span className="brand-count">A community of {brands.length} independent labels</span></div><div className="brand-grid">{vendors.slice(0,4).map((v,i)=><button key={v.id} className="brand-card" onClick={()=>{setCategory("All");setQuery(v.storeName.split(" ")[0]);document.querySelector("#products")?.scrollIntoView({behavior:"smooth"});}}><img src={v.cover} alt=""/><div><span className="eyebrow">{v.city.toUpperCase()}</span><h3>{v.storeName}</h3><p>{v.description.slice(0,85)}…</p><span className="brand-rating"><Star size={13} fill="currentColor"/> {v.rating} <span>·</span> {v.followers.toLocaleString("en-IN")} community</span></div><span className="brand-arrow"><ArrowRight size={16}/></span></button>)}</div></section>
+        {latest.length > 0 && (
+          <section className="section products-section">
+            <div className="section-heading">
+              <div>
+                <span className="eyebrow">LATEST ARRIVALS</span>
+                <h2>
+                  New to <em>Modora</em>
+                </h2>
+              </div>
+            </div>
+            <div className="product-grid">
+              {latest.map((p) => (
+                <ProductCard
+                  key={`latest-${p.id}`}
+                  product={p}
+                  wished={wishlist.includes(p.id)}
+                  onWish={() => toggleWish(p.id)}
+                  onOpen={() => void openProduct(p)}
+                  onAdd={() => addCart(p)}
+                />
+              ))}
+            </div>
+          </section>
+        )}
 
-      <section className="quote-section"><span className="eyebrow">A NOTE FROM THE FITTING ROOM</span><div className="quote-mark">“</div><blockquote>{testimonials[0]?.quote}</blockquote><div className="quote-credit"><div className="stars">★★★★★</div><b>{testimonials[0]?.name}</b><span>· {testimonials[0]?.city} · Verified customer</span></div><div className="quote-index">01 <span>/ 04</span></div></section>
+        <section className="section products-section" id="products">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">MARKETPLACE PRODUCTS</span>
+              <h2>
+                {saleOnly ? "Sale " : category === "All" ? "Shop the " : `${category} `}
+                <em>{saleOnly ? "products" : "collection"}</em>
+              </h2>
+              <p className="section-subtitle">Products available from the connected marketplace.</p>
+            </div>
+          </div>
+          <div className="product-toolbar">
+            <div className="filter-chips">
+              <button
+                className={category === "All" ? "chip active" : "chip"}
+                onClick={() => setCategory("All")}
+              >
+                All pieces <span>{products.length}</span>
+              </button>
+              {categories.map((c) => (
+                <button
+                  className={category === c.name ? "chip active" : "chip"}
+                  key={c.slug}
+                  onClick={() => setCategory(c.name)}
+                >
+                  {c.name}
+                </button>
+              ))}
+              <button
+                className={saleOnly ? "chip sale-chip active" : "chip sale-chip"}
+                onClick={() => setSaleOnly(!saleOnly)}
+              >
+                On sale
+              </button>
+            </div>
+            <label className="sort-select">
+              <SlidersHorizontal size={15} />
+              <select value={sort} onChange={(e) => setSort(e.target.value)}>
+                <option value="featured">Featured</option>
+                <option value="price-low">Price: low to high</option>
+                <option value="price-high">Price: high to low</option>
+                <option value="rating">Top rated</option>
+              </select>
+              <ChevronDown size={14} />
+            </label>
+          </div>
+          {productsLoading ? (
+            <div className="empty-state">Loading products…</div>
+          ) : productsError ? (
+            <div className="empty-state">Products are unavailable right now. {productsError}</div>
+          ) : (
+            <>
+              <div className="product-grid">
+                {filtered.slice(0, 12).map((p) => (
+                  <ProductCard
+                    key={p.id}
+                    product={p}
+                    wished={wishlist.includes(p.id)}
+                    onWish={() => toggleWish(p.id)}
+                    onOpen={() => void openProduct(p)}
+                    onAdd={() => addCart(p)}
+                  />
+                ))}
+              </div>
+              {filtered.length === 0 && (
+                <div className="empty-state">No products are available for this selection.</div>
+              )}
+            </>
+          )}
+          {filtered.length > 12 && (
+            <button
+              className="button button-outline load-more"
+              onClick={() => notify("You’re all caught up with the latest edit.")}
+            >
+              Discover more <ArrowDown size={15} />
+            </button>
+          )}
+        </section>
 
-      <section className="vendor-cta"><img src={marketingImages.promoVendor} alt="Artisan embroidered kurta"/><div className="vendor-cta-copy"><span className="eyebrow">YOUR WORK DESERVES A RUNWAY</span><h2>Made with care?<br/><em>Make it seen.</em></h2><p>Join a thoughtful community of independent Indian labels and reach people who care how their clothes are made.</p><Link className="button button-dark" to="/portal/vendor-apply">Become a seller <ArrowRight size={16}/></Link><small>Simple onboarding · Seller-first tools · Your own storefront</small></div></section>
+        <section className="vendor-cta">
+          <img src={marketingImages.promoVendor} alt="Artisan embroidered kurta" />
+          <div className="vendor-cta-copy">
+            <span className="eyebrow">YOUR WORK DESERVES A RUNWAY</span>
+            <h2>
+              Made with care?
+              <br />
+              <em>Make it seen.</em>
+            </h2>
+            <p>
+              Join a thoughtful community of independent Indian labels and reach people who care how
+              their clothes are made.
+            </p>
+            <Link
+              className="button button-dark"
+              to="/portal/$page"
+              params={{ page: "vendor-apply" }}
+            >
+              Become a seller <ArrowRight size={16} />
+            </Link>
+            <small>Simple onboarding · Seller-first tools · Your own storefront</small>
+          </div>
+        </section>
 
-      <section className="newsletter"><div><span className="eyebrow light">A GOOD THING IN YOUR INBOX</span><h2>Not more noise.<br/><em>Just good things.</em></h2><p>New labels, considered edits and a little something for your first order.</p></div><form onSubmit={e=>{e.preventDefault();notify("You’re on the list. See you in your inbox!");}}><label htmlFor="email">YOUR EMAIL ADDRESS</label><div className="newsletter-field"><input id="email" required type="email" placeholder="you@example.com"/><button aria-label="Subscribe"><ArrowRight size={18}/></button></div><small>By subscribing, you agree to our privacy policy.</small></form><span className="newsletter-code">WELCOME10</span></section>
-    </main>
+        <section className="newsletter">
+          <div>
+            <span className="eyebrow light">MARKETPLACE UPDATES</span>
+            <h2>
+              News from
+              <br />
+              <em>the marketplace.</em>
+            </h2>
+            <p>Newsletter signup is not available yet.</p>
+          </div>
+        </section>
+      </main>
 
-    <footer className="site-footer"><div className="footer-top"><div className="footer-brand"><a className="wordmark footer-wordmark" href="#top">street<span>runway</span><i>®</i></a><p>A more thoughtful way to get dressed.<br/>Independent Indian labels, all in one place.</p><div className="socials">◎ &nbsp; ◉ &nbsp; ✉</div></div><div><b>EXPLORE</b><a href="#products">Women</a><a href="#products">Men</a><a href="#products">Kids</a><a href="#products">New arrivals</a><a href="#products">Sale edit</a><Link to="/portal/vendor-apply">Sell with us</Link></div><div><b>HERE TO HELP</b><Link to="/portal/info">Shipping & returns</Link><Link to="/portal/info">Size guide</Link><Link to="/portal/info">FAQs</Link><Link to="/portal/info">Contact us</Link><Link to="/portal/orders">Track your order</Link><Link to="/portal/account">My account</Link></div><div className="footer-offer"><span className="eyebrow">A LITTLE HELLO</span><strong>10% off your<br/>first order</strong><p>Use code <b>WELCOME10</b> at checkout.</p><a href="#products">Find your first favourite <ArrowRight size={13}/></a></div></div><div className="footer-bottom" id="footer"><span>© 2026 Street Runway. Made with care in India.</span><span><Link to="/portal/info">Privacy</Link><Link to="/portal/info">Terms</Link><a href="#footer">Instagram</a></span><span>INR ₹ &nbsp;·&nbsp; India</span></div></footer>
+      <footer className="site-footer">
+        <div className="footer-top">
+          <div className="footer-brand">
+            <BrandLogo className="footer-wordmark" />
+            <p>
+              A more thoughtful way to get dressed.
+              <br />
+              Independent Indian labels, all in one place.
+            </p>
+          </div>
+          <div>
+            <b>EXPLORE</b>
+            <a href="#products">Women</a>
+            <a href="#products">Men</a>
+            <a href="#products">Kids</a>
+            <a href="#products">New arrivals</a>
+            <a href="#products">Sale edit</a>
+            <Link to="/portal/$page" params={{ page: "vendor-apply" }}>
+              Sell with us
+            </Link>
+          </div>
+          <div>
+            <b>HERE TO HELP</b>
+            <Link to="/portal/$page" params={{ page: "info" }}>
+              Shipping & returns
+            </Link>
+            <Link to="/portal/$page" params={{ page: "info" }}>
+              Size guide
+            </Link>
+            <Link to="/portal/$page" params={{ page: "info" }}>
+              FAQs
+            </Link>
+            <Link to="/portal/$page" params={{ page: "info" }}>
+              Contact us
+            </Link>
+            <Link to="/portal/$page" params={{ page: "orders" }}>
+              Track your order
+            </Link>
+            <Link to="/portal/$page" params={{ page: "account" }}>
+              My account
+            </Link>
+          </div>
+        </div>
+        <div className="footer-bottom" id="footer">
+          <span>© 2026 Street Runway.</span>
+          <span>
+            <Link to="/portal/$page" params={{ page: "info" }}>
+              Privacy
+            </Link>
+            <Link to="/portal/$page" params={{ page: "info" }}>
+              Terms
+            </Link>
+          </span>
+          <span>INR ₹ &nbsp;·&nbsp; India</span>
+        </div>
+      </footer>
 
-    {selected&&<ProductModal product={selected} onClose={()=>setSelected(null)} onAdd={(quantity)=>{addCart(selected,quantity);setSelected(null);}} wished={wishlist.includes(selected.id)} onWish={()=>toggleWish(selected.id)}/>}
-    {cartOpen&&<div className="drawer-backdrop" onClick={()=>setCartOpen(false)}><aside className="cart-drawer" onClick={e=>e.stopPropagation()}><div className="drawer-head"><div><span className="eyebrow">YOUR SELECTION</span><h2>Shopping bag <span>({cart.reduce((n,x)=>n+x.qty,0)})</span></h2></div><button className="icon-button" onClick={()=>setCartOpen(false)}><X/></button></div>{checkout?<div className="checkout-state"><div className="checkout-check"><Check/></div><h3>You’re one good choice away.</h3><p>Checkout is ready to connect to your secure payment flow.</p><form onSubmit={e=>{e.preventDefault();notify("Demo checkout complete — thank you!");setCart([]);setCouponDiscount(0);setCheckout(false);setCartOpen(false);}}><input required placeholder="Full name"/><input required type="email" placeholder="Email address"/><input required placeholder="Delivery address"/><input required inputMode="numeric" pattern="[0-9]{6}" placeholder="PIN code (6 digits)"/><label className="payment-choice">Payment method<select required defaultValue="cod"><option value="cod">Cash on delivery</option><option value="upi">UPI</option><option value="card">Credit / debit card</option><option value="netbanking">Net banking</option></select></label><button className="button button-dark full">Place demo order · {money(total-couponDiscount+(total>=999?0:99))}</button></form><small>Demo checkout · No payment will be collected</small></div>:cart.length===0?<div className="cart-empty"><ShoppingBag size={30}/><h3>Your bag is taking a breather.</h3><p>There are good things waiting to come home.</p><button className="button button-dark" onClick={()=>setCartOpen(false)}>Explore the edit</button></div>:<><div className="cart-items">{cart.map(({product,qty})=><div className="cart-item" key={product.id}><img src={product.images[0]} alt=""/><div className="cart-item-info"><small>{product.brand}</small><b>{product.name}</b><span>{money(product.price)}</span><div className="qty-control"><button onClick={()=>setCart(items=>items.map(x=>x.product.id===product.id?{...x,qty:Math.max(1,x.qty-1)}:x))}><Minus size={12}/></button>{qty}<button onClick={()=>setCart(items=>items.map(x=>x.product.id===product.id?{...x,qty:x.qty+1}:x))}><Plus size={12}/></button></div></div><button className="remove-item" onClick={()=>setCart(items=>items.filter(x=>x.product.id!==product.id))}>Remove</button></div>)}</div><div className="cart-summary"><div className="coupon-form"><input value={couponCode} onChange={e=>setCouponCode(e.target.value)} placeholder="Coupon code"/><button onClick={applyCoupon}>Apply</button></div>{couponMessage&&<small className={couponDiscount?"coupon-success":"coupon-error"}>{couponMessage}</small>}<div><span>Subtotal</span><b>{money(total)}</b></div>{couponDiscount>0&&<div><span>Discount</span><b>−{money(couponDiscount)}</b></div>}<p>{total>=999?"Your order ships free.":`You’re ${money(999-total)} away from free shipping.`}</p><div><span>Shipping</span><b>{total>=999?"FREE":money(99)}</b></div><div className="cart-total"><span>Total</span><b>{money(total-couponDiscount+(total>=999?0:99))}</b></div><button className="button button-dark full" onClick={()=>setCheckout(true)}>Continue to checkout <ArrowRight size={16}/></button><small>Taxes included · Easy 15-day returns</small></div></>}</aside></div>}
-    {toast&&<div className="toast"><Check size={15}/>{toast}</div>}
-  </div>;
+      {selected && (
+        <ProductModal
+          product={selected}
+          onClose={() => setSelected(null)}
+          onSelect={(item) => void openProduct(item)}
+          onAdd={(item, quantity) => {
+            addCart(item, quantity);
+            setSelected(null);
+          }}
+          wishedIds={wishlist}
+          onWish={toggleWish}
+        />
+      )}
+      {cartOpen && (
+        <div className="drawer-backdrop" onClick={() => setCartOpen(false)}>
+          <aside className="cart-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-head">
+              <div>
+                <span className="eyebrow">YOUR SELECTION</span>
+                <h2>
+                  Shopping bag <span>({cart.reduce((n, x) => n + x.qty, 0)})</span>
+                </h2>
+              </div>
+              <button className="icon-button" onClick={() => setCartOpen(false)}>
+                <X />
+              </button>
+            </div>
+            {cart.length === 0 ? (
+              <div className="cart-empty">
+                <ShoppingBag size={30} />
+                <h3>Your bag is empty.</h3>
+                <button className="button button-dark" onClick={() => setCartOpen(false)}>
+                  Explore products
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="cart-items">
+                  {cart.map((item) => (
+                    <div className="cart-item" key={item.product.id}>
+                      <img src={item.product.images[0]} alt="" />
+                      <div className="cart-item-info">
+                        <small>{item.product.brand}</small>
+                        <b>{item.product.name}</b>
+                        <span>{money(item.product.price)}</span>
+                        <div className="qty-control">
+                          <button onClick={() => changeQuantity(item, item.qty - 1)}>
+                            <Minus size={12} />
+                          </button>
+                          {item.qty}
+                          <button onClick={() => changeQuantity(item, item.qty + 1)}>
+                            <Plus size={12} />
+                          </button>
+                        </div>
+                      </div>
+                      <button className="remove-item" onClick={() => removeCartItem(item)}>
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="cart-summary">
+                  <div>
+                    <span>Subtotal</span>
+                    <b>{money(total)}</b>
+                  </div>
+                  <Link
+                    className="button button-dark full"
+                    to="/portal/$page"
+                    params={{ page: "checkout" }}
+                    onClick={() => setCartOpen(false)}
+                  >
+                    Continue to checkout <ArrowRight size={16} />
+                  </Link>
+                </div>
+              </>
+            )}
+          </aside>
+        </div>
+      )}
+      {toast && (
+        <div className="toast">
+          <Check size={15} />
+          {toast}
+        </div>
+      )}
+    </div>
+  );
 }
 
-function ProductCard({product, wished, onWish, onOpen, onAdd}:{product:Product;wished:boolean;onWish:()=>void;onOpen:()=>void;onAdd:()=>void}) {
-  const discount=Math.round((1-product.price/product.mrp)*100);
-  return <article className="product-card"><div className="product-image-wrap"><button className="product-image" onClick={onOpen}><img src={product.images[0]} alt={product.name}/></button><div className="product-badges">{product.tags.includes("new")&&<span className="badge-new">JUST IN</span>}{discount>0&&<span className="badge-sale">-{discount}%</span>}</div><button className={wished?"wish-button wished":"wish-button"} onClick={onWish} aria-label="Save to wishlist"><Heart size={17} fill={wished?"currentColor":"none"}/></button><button className="quick-add" onClick={onAdd}>QUICK ADD <Plus size={13}/></button></div><div className="product-info"><span className="product-brand">{product.brand}</span><button className="product-name" onClick={onOpen}>{product.name}</button><div className="product-price"><b>{money(product.price)}</b><del>{money(product.mrp)}</del><span>({discount}% off)</span><span className="product-rating"><Star size={12} fill="currentColor"/> {product.rating}</span></div></div></article>;
+function ProductCard({
+  product,
+  wished,
+  onWish,
+  onOpen,
+  onAdd,
+}: {
+  product: Product;
+  wished: boolean;
+  onWish: () => void;
+  onOpen: () => void;
+  onAdd: () => void;
+}) {
+  const discount =
+    product.mrp > product.price ? Math.round((1 - product.price / product.mrp) * 100) : 0;
+  return (
+    <article className="product-card">
+      <div className="product-image-wrap">
+        <button className="product-image" onClick={onOpen}>
+          <img src={product.images[0]} alt={product.name} />
+        </button>
+        <div className="product-badges">
+          {product.tags.includes("new") && <span className="badge-new">NEW</span>}
+          {discount > 0 && <span className="badge-sale">-{discount}%</span>}
+        </div>
+        <button
+          className={wished ? "wish-button wished" : "wish-button"}
+          onClick={onWish}
+          aria-label="Save to wishlist"
+        >
+          <Heart size={17} fill={wished ? "currentColor" : "none"} />
+        </button>
+        <button className="quick-add" disabled={product.inStock === false} onClick={onAdd}>
+          {product.inStock === false ? (
+            "OUT OF STOCK"
+          ) : (
+            <>
+              QUICK ADD <Plus size={13} />
+            </>
+          )}
+        </button>
+      </div>
+      <div className="product-info">
+        <span className="product-brand">{product.brand}</span>
+        <button className="product-name" onClick={onOpen}>
+          {product.name}
+        </button>
+        <div className="product-price">
+          <b>{money(product.price)}</b>
+          {discount > 0 && (
+            <>
+              <del>{money(product.mrp)}</del>
+              <span>({discount}% off)</span>
+            </>
+          )}
+          {product.rating > 0 && (
+            <span className="product-rating">
+              <Star size={12} fill="currentColor" /> {product.rating}
+            </span>
+          )}
+        </div>
+      </div>
+    </article>
+  );
 }
 
-function ProductModal({product,onClose,onAdd,wished,onWish}:{product:Product;onClose:()=>void;onAdd:(quantity:number)=>void;wished:boolean;onWish:()=>void}) {
-  const [image,setImage]=useState(0); const [size,setSize]=useState(""); const [color,setColor]=useState(product.colors[0]?.name||""); const [quantity,setQuantity]=useState(1);
-  return <div className="modal-backdrop" onClick={onClose}><section className="product-modal" onClick={e=>e.stopPropagation()}><button className="modal-close icon-button" onClick={onClose}><X/></button><div className="modal-gallery"><img src={product.images[image]||product.images[0]} alt={product.name}/><div className="gallery-thumbs">{product.images.map((src,i)=><button className={image===i?"selected":""} key={src+i} onClick={()=>setImage(i)}><img src={src} alt=""/></button>)}</div></div><div className="modal-details"><span className="eyebrow">{product.brand} · {product.category}</span><h2>{product.name}</h2><div className="modal-rating"><span className="stars">★★★★★</span> {product.rating} <span>({product.reviewCount} reviews)</span></div><div className="modal-price"><b>{money(product.price)}</b><del>{money(product.mrp)}</del><span>{Math.round((1-product.price/product.mrp)*100)}% off</span></div><p>{product.description}</p><div className="modal-specs">{product.highlights.slice(0,3).map(h=><span key={h}><Check size={14}/>{h}</span>)}</div><div className="size-label"><b>Choose colour · {color}</b></div><div className="color-options">{product.colors.map(c=><button key={c.name} className={color===c.name?"chosen":""} title={c.name} onClick={()=>setColor(c.name)}><i style={{background:c.hex}}/></button>)}</div><div className="size-label"><b>Select size</b><a href="#footer">Size guide</a></div><div className="size-options">{product.sizes.map(s=><button className={size===s?"chosen":""} key={s} onClick={()=>setSize(s)}>{s}</button>)}</div><div className="size-label"><b>Quantity</b><span>{product.stock} available</span></div><div className="qty-control modal-qty"><button onClick={()=>setQuantity(Math.max(1,quantity-1))}><Minus size={12}/></button>{quantity}<button onClick={()=>setQuantity(Math.min(product.stock,quantity+1))}><Plus size={12}/></button></div><div className="modal-actions"><button className="button button-dark" onClick={()=>size?onAdd(quantity):alert("Please select a size")}>Add to bag · {money(product.price*quantity)}</button><button className={wished?"icon-button wished":"icon-button"} onClick={onWish}><Heart size={20} fill={wished?"currentColor":"none"}/></button></div><div className="delivery-note"><span>↗</span><div><b>Made thoughtfully, delivered with care</b><small>Free shipping over ₹999 · Easy returns within 15 days</small></div></div></div></section></div>;
+function ProductModal({
+  product,
+  onClose,
+  onSelect,
+  onAdd,
+  wishedIds,
+  onWish,
+}: {
+  product: Product;
+  onClose: () => void;
+  onSelect: (product: Product) => void;
+  onAdd: (product: Product, quantity: number) => void;
+  wishedIds: string[];
+  onWish: (id: string) => void;
+}) {
+  const [active, setActive] = useState(product);
+  const [image, setImage] = useState(0);
+  const [size, setSize] = useState(product.sizes[0] ?? "");
+  const [color, setColor] = useState(product.colors[0]?.name ?? "");
+  const [quantity, setQuantity] = useState(1);
+  const [reviews, setReviews] = useState<Record<string, unknown>[]>([]);
+  const [related, setRelated] = useState<Product[]>([]);
+  useEffect(() => {
+    setActive(product);
+    setImage(0);
+    setSize(product.sizes[0] ?? "");
+    setColor(product.colors[0]?.name ?? "");
+    setQuantity(1);
+    let alive = true;
+    services.products
+      .reviews<unknown>(product.slug)
+      .then((result) => {
+        const data = (result as { data?: unknown[] }).data ?? [];
+        if (alive)
+          setReviews(
+            data.filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === "object"),
+          );
+      })
+      .catch(() => {
+        if (alive) setReviews([]);
+      });
+    services.products
+      .recommendations<unknown>(product.slug, 4)
+      .then((result) => {
+        const data = (result as { data?: unknown[] }).data ?? [];
+        if (alive) setRelated(data.map(mapProduct).filter((x): x is Product => x !== null));
+      })
+      .catch(() => {
+        if (alive) setRelated([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [product.id, product.slug]);
+  const sizes = [
+    ...new Set([...(product.sizes ?? []), ...(product.variants ?? []).flatMap((v) => v.sizes)]),
+  ];
+  const colors = [
+    ...new Map(
+      [...(product.colors ?? []), ...(product.variants ?? []).flatMap((v) => v.colors)].map((c) => [
+        c.name,
+        c,
+      ]),
+    ).values(),
+  ];
+  const choose = (nextSize: string, nextColor: string) => {
+    setSize(nextSize);
+    setColor(nextColor);
+    const variant = product.variants?.find(
+      (v) =>
+        (!nextSize || v.sizes.includes(nextSize)) &&
+        (!nextColor || v.colors.some((c) => c.name === nextColor)),
+    );
+    if (variant) {
+      setActive(variant);
+      setImage(0);
+      setQuantity(1);
+    } else setActive(product);
+  };
+  const maxQuantity = active.stock ?? 99;
+  const wished = wishedIds.includes(active.id);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <section className="product-modal" onClick={(e) => e.stopPropagation()}>
+        <button className="modal-close icon-button" onClick={onClose}>
+          <X />
+        </button>
+        <div className="modal-gallery">
+          {active.images[image] && <img src={active.images[image]} alt={active.name} />}
+          <div className="gallery-thumbs">
+            {active.images.map((src, i) => (
+              <button
+                className={image === i ? "selected" : ""}
+                key={src + i}
+                onClick={() => setImage(i)}
+              >
+                <img src={src} alt="" />
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="modal-details">
+          <span className="eyebrow">
+            {active.brand} · {active.category}
+          </span>
+          <h2>{active.name}</h2>
+          {active.rating > 0 && (
+            <div className="modal-rating">
+              <span className="stars">{"★".repeat(Math.round(active.rating))}</span> {active.rating}{" "}
+              <span>({active.reviewCount} reviews)</span>
+            </div>
+          )}
+          <div className="modal-price">
+            <b>{money(active.price)}</b>
+            {active.mrp > active.price && (
+              <>
+                <del>{money(active.mrp)}</del>
+                <span>{Math.round((1 - active.price / active.mrp) * 100)}% off</span>
+              </>
+            )}
+          </div>
+          <p>{active.description}</p>
+          <div className="modal-specs">
+            {active.highlights.slice(0, 3).map((h) => (
+              <span key={h}>
+                <Check size={14} />
+                {h}
+              </span>
+            ))}
+          </div>
+          {colors.length > 0 && (
+            <>
+              <div className="size-label">
+                <b>Colour · {color}</b>
+              </div>
+              <div className="color-options">
+                {colors.map((c) => (
+                  <button
+                    key={c.name}
+                    className={color === c.name ? "chosen" : ""}
+                    title={c.name}
+                    onClick={() => choose(size, c.name)}
+                  >
+                    <i style={c.hex ? { background: c.hex } : undefined} />
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {sizes.length > 0 && (
+            <>
+              <div className="size-label">
+                <b>Select size</b>
+                <a href="#footer">Size guide</a>
+              </div>
+              <div className="size-options">
+                {sizes.map((s) => (
+                  <button
+                    className={size === s ? "chosen" : ""}
+                    key={s}
+                    onClick={() => choose(s, color)}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="size-label">
+            <b>
+              {active.inStock === false
+                ? "Out of stock"
+                : active.stock == null
+                  ? "Availability"
+                  : "Quantity"}
+            </b>
+            {active.stock != null && <span>{active.stock} available</span>}
+          </div>
+          {active.stock != null && (
+            <div className="qty-control modal-qty">
+              <button onClick={() => setQuantity(Math.max(1, quantity - 1))}>
+                <Minus size={12} />
+              </button>
+              {quantity}
+              <button onClick={() => setQuantity(Math.min(maxQuantity, quantity + 1))}>
+                <Plus size={12} />
+              </button>
+            </div>
+          )}
+          <div className="modal-actions">
+            <button
+              className="button button-dark"
+              disabled={active.inStock === false}
+              onClick={() =>
+                active.sizes.length === 0 || size
+                  ? onAdd(active, quantity)
+                  : alert("Please select a size")
+              }
+            >
+              {active.inStock === false
+                ? "Out of stock"
+                : `Add to bag · ${money(active.price * quantity)}`}
+            </button>
+            <button
+              className={wished ? "icon-button wished" : "icon-button"}
+              onClick={() => onWish(active.id)}
+            >
+              <Heart size={20} fill={wished ? "currentColor" : "none"} />
+            </button>
+          </div>
+          {reviews.length > 0 && (
+            <section>
+              <h3>Reviews</h3>
+              {reviews.slice(0, 3).map((review, i) => (
+                <p key={String(review["id"] ?? i)}>
+                  {String(review["title"] ?? review["comment"] ?? "")} ·{" "}
+                  {String(review["rating"] ?? "")}/5
+                </p>
+              ))}
+            </section>
+          )}
+          {related.length > 0 && (
+            <section>
+              <h3>You may also like</h3>
+              <div className="product-grid">
+                {related.map((item) => (
+                  <ProductCard
+                    key={item.id}
+                    product={item}
+                    wished={false}
+                    onWish={() => undefined}
+                    onOpen={() => onSelect(item)}
+                    onAdd={() => onAdd(item, 1)}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      </section>
+    </div>
+  );
 }

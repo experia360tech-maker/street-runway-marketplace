@@ -12,13 +12,15 @@ const buttonVariants = cva(
         default: "bg-primary text-primary-foreground hover:bg-primary/85",
         accent: "bg-accent text-accent-foreground hover:bg-accent/90",
         destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-        outline: "border border-foreground/80 bg-transparent text-foreground hover:bg-foreground hover:text-background",
+        outline:
+          "border border-foreground/80 bg-transparent text-foreground hover:bg-foreground hover:text-background",
         subtle: "border border-border bg-card text-foreground hover:border-foreground/60",
         secondary: "bg-secondary text-secondary-foreground hover:bg-sand",
         ghost: "hover:bg-secondary text-foreground",
         link: "text-foreground underline underline-offset-4 decoration-foreground/30 hover:decoration-foreground",
         hero: "bg-background text-foreground hover:bg-accent hover:text-accent-foreground",
-        heroOutline: "border border-ink-foreground/70 text-ink-foreground bg-transparent hover:bg-ink-foreground hover:text-ink",
+        heroOutline:
+          "border border-ink-foreground/70 text-ink-foreground bg-transparent hover:bg-ink-foreground hover:text-ink",
         success: "bg-success text-success-foreground hover:bg-success/90",
       },
       size: {

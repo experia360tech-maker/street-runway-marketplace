@@ -247,28 +247,11 @@ FRONTEND DEVELOPMENT REQUIREMENTS:
 - Use toast notifications.
 - Avoid dead buttons and placeholder interactions.
 
-API INTEGRATION PREPARATION:
-The backend will be developed separately in Laravel.
-
-Create a centralized API service layer.
-Use environment variables for the API base URL.
-Create modular services for:
-- Authentication
-- Products
-- Categories
-- Vendors
-- Cart
-- Orders
-- Wishlist
-- Payments
-- Admin
-
-For now, use mock data where the backend is not connected.
-
-Create an .env.example file with:
-VITE_API_BASE_URL=http://localhost:8000/api
-
-Do not hardcode API URLs throughout components.
+API INTEGRATION:
+The frontend uses the Modora API v1 through a centralized client in `src/lib/api.ts`.
+Set `VITE_API_URL` to the backend origin in `.env` (for example, `https://modora-api.onrender.com`).
+The client appends `/api/v1`; do not add that path to the environment value.
+API-backed views should show loading, empty, and error states. Do not add mock marketplace records.
 
 DELIVERABLE:
 Generate the complete frontend application with all pages, routing, reusable components, dashboards, responsive layouts, and demo interactions.
@@ -277,7 +260,7 @@ Prioritize the homepage, product browsing, product details, vendor registration,
 
 Make this look like a production-quality fashion marketplace rather than a simple demo website.
 
-Keep the frontend architecture ready for integration with a Laravel REST API.
+The frontend integrates with the deployed REST API.
 
 This project was built with [Lovable](https://lovable.dev).
 

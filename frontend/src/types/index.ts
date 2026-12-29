@@ -33,7 +33,9 @@ export interface Product {
   tags: ProductTag[];
   createdAt: string;
   popularity: number;
-  stock: number;
+  stock?: number;
+  inStock?: boolean;
+  variants?: Product[];
 }
 
 export interface Category {
@@ -115,7 +117,8 @@ export interface Address {
   isDefault: boolean;
 }
 
-export type OrderStatus = "placed" | "confirmed" | "shipped" | "out_for_delivery" | "delivered" | "cancelled" | "returned";
+export type OrderStatus =
+  "placed" | "confirmed" | "shipped" | "out_for_delivery" | "delivered" | "cancelled" | "returned";
 export type PaymentMethod = "upi" | "card" | "netbanking" | "cod";
 
 export interface OrderItem {
