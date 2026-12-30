@@ -832,13 +832,11 @@ function Index() {
         </div>
         <div className="footer-bottom" id="footer">
           <span>© 2026 Street Runway.</span>
-          <span>
-            <Link to="/portal/$page" params={{ page: "info" }}>
-              Privacy
-            </Link>
-            <Link to="/portal/$page" params={{ page: "info" }}>
-              Terms
-            </Link>
+          <span className="flex flex-wrap gap-4">
+            <Link to="/shipping-policy">Shipping Policy</Link>
+            <Link to="/privacy-policy">Privacy Policy</Link>
+            <Link to="/returns-and-refunds">Returns &amp; Refunds</Link>
+            <Link to="/terms-and-conditions">Terms &amp; Conditions</Link>
           </span>
           <span>INR ₹ &nbsp;·&nbsp; India</span>
         </div>
