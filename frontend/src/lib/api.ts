@@ -81,15 +81,18 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
       ? await response.text()
       : await response.text();
   if (!response.ok) {
-    const message =
-      typeof payload === "object" &&
-      payload !== null &&
-      "message" in payload &&
-      typeof payload.message === "string"
-        ? payload.message
-        : `API request failed (${response.status})`;
+    const body =
+      typeof payload === "object" && payload !== null
+        ? (payload as Record<string, unknown>)
+        : undefined;
+    const messageKey = ["message", "error", "detail"].find(
+      (key) => typeof body?.[key] === "string",
+    );
+    const description = messageKey && body
+      ? String(body[messageKey])
+      : `API request failed (${response.status})`;
     if (response.status === 401) clearApiToken();
-    throw new ApiError(message, response.status, payload);
+    throw new ApiError(description, response.status, payload);
   }
   return payload as T;
 }

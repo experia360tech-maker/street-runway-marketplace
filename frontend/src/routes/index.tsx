@@ -17,7 +17,10 @@ import {
   RotateCcw,
   Search,
   ShoppingBag,
+  Shirt,
+  Snowflake,
   SlidersHorizontal,
+  Sparkles,
   Star,
   Truck,
   UserRound,
@@ -378,6 +381,14 @@ function Index() {
   };
   const showAllProducts = (nextCategory = "All") => {
     setPage(1);
+    setCategory(nextCategory);
+    const catalog = document.querySelector<HTMLDetailsElement>("#products");
+    if (catalog) {
+      catalog.open = true;
+      window.setTimeout(() => catalog.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+    }
+  };
+  const showAllProducts = (nextCategory = "All") => {
     setCategory(nextCategory);
     const catalog = document.querySelector<HTMLDetailsElement>("#products");
     if (catalog) {
