@@ -1892,6 +1892,14 @@
   font-size: 10px;
   font-weight: 600;
 }
+.portal-form .required-mark {
+  color: #a85d43;
+}
+.portal-form .field-label-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+}
 .portal-form input:not([type="checkbox"]),
 .portal-form select,
 .portal-form textarea {
@@ -3450,10 +3458,6 @@ td:first-child {
 .si .si-check{display:flex;gap:8px}
 .si .si-submit{display:flex;justify-content:center;align-items:center;gap:8px;height:36px;margin-top:8px;border-radius:6px;background:#5e271b;color:#fff;font-weight:600}
 .si-error{color:#a11;margin:0}
-.si-or{display:flex;align-items:center;gap:10px;margin:18px 0;font-size:12px;color:#6d5b52}
-.si-or:before,.si-or:after{content:"";flex:1;border-top:1px solid #e6dad1}
-.si-social{display:flex;gap:14px}
-.si .si-social button{flex:1;height:35px;border:1px solid #d9ccc3;border-radius:6px;font-weight:600}
 .si-foot{text-align:center;font-size:12px}
 @media(max-width:680px){.si-card{grid-template-columns:1fr}.si-card>img{display:none}}
 

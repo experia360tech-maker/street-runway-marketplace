@@ -36,7 +36,6 @@ export function SignIn({ panel, onSuccess }: { panel: Panel; onSuccess?: (user: 
       setBusy(false);
     }
   };
-  const social = (name: string) => setError(`${name} sign-in is not available yet. Use your email and password.`);
   return (
     <div className="si">
       <link rel="stylesheet" precedence="default" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&display=swap" />
@@ -61,11 +60,6 @@ export function SignIn({ panel, onSuccess }: { panel: Panel; onSuccess?: (user: 
               <label className="si-check"><input type="checkbox" name="remember" /> Remember me</label>
               {error && <p role="alert" className="si-error">{error}</p>}
               <button className="si-submit" disabled={busy}>{busy ? "Signing in…" : "Sign In"} <ArrowRight size={16} /></button>
-              <div className="si-or">Or sign in with</div>
-              <div className="si-social">
-                <button type="button" onClick={() => social("Google")}><b>G</b> Google</button>
-                <button type="button" onClick={() => social("Apple")}>Apple</button>
-              </div>
               <p className="si-foot">Don’t have an account?{" "}
                 <Link to="/portal/$page" params={{ page: panel === "vendor" ? "vendor-apply" : "register" }}>Sign Up</Link>
               </p>

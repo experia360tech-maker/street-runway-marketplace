@@ -89,9 +89,12 @@ function Portal() {
     }
   });
   const [notice, setNotice] = useState("");
+  const noticeTimeout = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(noticeTimeout.current), []);
   const inform = (text: string) => {
+    window.clearTimeout(noticeTimeout.current);
     setNotice(text);
-    window.setTimeout(() => setNotice(""), 5000);
+    noticeTimeout.current = window.setTimeout(() => setNotice(""), 3000);
   };
   const logout = async () => {
     void services.auth.logout().catch(() => undefined);
@@ -491,7 +494,10 @@ function Field({
 }) {
   return (
     <label>
-      {label}
+      <span className="field-label-text">
+        {label}
+        {required && <span className="required-mark" aria-hidden="true">*</span>}
+      </span>
       <input name={name} type={type} required={required} defaultValue={defaultValue} />
     </label>
   );

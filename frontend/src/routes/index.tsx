@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowRight,
@@ -162,7 +162,11 @@ function Index() {
   const [productsError, setProductsError] = useState("");
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [sort, setSort] = useState("featured");
+  const [page, setPage] = useState(1);
+  const [hasMoreProducts, setHasMoreProducts] = useState(false);
+  const [productCount, setProductCount] = useState(featuredProducts.length);
   const [saleOnly, setSaleOnly] = useState(false);
   const [selected, setSelected] = useState<Product | null>(null);
   const [cart, setCart] = useState<{ product: Product; qty: number; cartItemId?: string }[]>(() => {
@@ -186,6 +190,8 @@ function Index() {
   const [cartOpen, setCartOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [toast, setToast] = useState("");
+  const toastTimeout = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(toastTimeout.current), []);
   useEffect(() => {
     let active = true;
     services.categories
@@ -223,11 +229,21 @@ function Index() {
     };
   }, []);
   useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setSearchQuery(query.trim());
+      setPage(1);
+    }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [query]);
+  useEffect(() => {
     let active = true;
+    setProductsLoading(true);
+    if (page === 1) setProductsError("");
     services.products
       .list<unknown>({
-        per_page: 50,
-        ...(query ? { search: query } : {}),
+        per_page: 24,
+        page,
+        ...(searchQuery ? { search: searchQuery } : {}),
         ...(category !== "All" ? { category: category.toLowerCase() } : {}),
         ...(sort !== "featured"
           ? {
@@ -241,37 +257,49 @@ function Index() {
           : {}),
       })
       .then((response) => {
-        const rows = Array.isArray(response) ? response : (response as { data?: unknown[] })?.data;
+        const envelope = response as {
+          data?: unknown[];
+          meta?: { current_page?: number; last_page?: number; total?: number };
+          links?: { next?: string | null };
+        };
+        const rows = Array.isArray(response) ? response : envelope?.data;
         if (!Array.isArray(rows))
           throw new Error("The products API returned an unexpected response.");
         const mapped = rows
           .map(mapProduct)
           .filter((product): product is Product => product !== null);
         if (active) {
-          setProducts(mapped.length ? mapped : featuredProducts);
-          if (getApiToken() && getApiPanel() === "website") {
+          setProducts((current) => {
+            const next = page === 1 ? mapped : [...current, ...mapped];
+            return next.length ? next : featuredProducts;
+          });
+          const currentPage = envelope?.meta?.current_page ?? page;
+          setHasMoreProducts(
+            envelope?.meta?.last_page != null
+              ? currentPage < envelope.meta.last_page
+              : envelope?.links?.next != null || mapped.length === 24,
+          );
+          if (page === 1) setProductCount(envelope?.meta?.total ?? mapped.length);
+          if (page === 1 && getApiToken() && getApiPanel() === "website") {
             void services.cart
               .get<unknown>()
-              .then((remote) => setCart(mapCart(remote, mapped)))
+              .then((remote) => setCart(mapCart(remote, mapped.length ? mapped : featuredProducts)))
               .catch(() => undefined);
           }
           setCart((current) => {
-            const fresh = current.flatMap((item) => {
-              const product = (mapped.length ? mapped : featuredProducts).find(
+            const availableProducts = mapped.length ? mapped : featuredProducts;
+            return current.map((item) => {
+              const product = availableProducts.find(
                 (candidate) => candidate.id === item.product.id,
               );
               return product
-                ? [
-                    {
+                ? {
                       product,
                       qty: item.qty,
                       ...(item.cartItemId ? { cartItemId: item.cartItemId } : {}),
-                    },
-                  ]
-                : [];
+                    }
+                : item;
             });
-            localStorage.setItem("modora-cart", JSON.stringify(fresh));
-            return fresh;
           });
           setWishlist((current) => {
             const fresh = current.filter((id) =>
@@ -284,8 +312,9 @@ function Index() {
       })
       .catch((error: unknown) => {
         if (active) {
-          setProducts(featuredProducts);
-          setProductsError("");
+          if (page === 1) setProducts(featuredProducts);
+          setProductsError(error instanceof Error ? error.message : "");
+          setHasMoreProducts(false);
         }
       })
       .finally(() => {
@@ -294,7 +323,7 @@ function Index() {
     return () => {
       active = false;
     };
-  }, [category, query, sort]);
+  }, [category, page, searchQuery, sort]);
   useEffect(() => {
     let active = true;
     services.products
@@ -335,7 +364,7 @@ function Index() {
     if (sort === "price-high") list = [...list].sort((a, b) => b.price - a.price);
     if (sort === "rating") list = [...list].sort((a, b) => b.rating - a.rating);
     return list;
-  }, [category, query, saleOnly, sort]);
+  }, [category, products, query, saleOnly, sort]);
   const total = cart.reduce((sum, item) => sum + item.product.price * item.qty, 0);
   useEffect(() => {
     localStorage.removeItem("sr-cart");
@@ -343,10 +372,12 @@ function Index() {
     localStorage.setItem("modora-cart", JSON.stringify(cart));
   }, [cart]);
   const notify = (message: string) => {
+    window.clearTimeout(toastTimeout.current);
     setToast(message);
-    window.setTimeout(() => setToast(""), 2200);
+    toastTimeout.current = window.setTimeout(() => setToast(""), 3000);
   };
   const showAllProducts = (nextCategory = "All") => {
+    setPage(1);
     setCategory(nextCategory);
     const catalog = document.querySelector<HTMLDetailsElement>("#products");
     if (catalog) {
@@ -469,12 +500,12 @@ function Index() {
         </button>
         <BrandLogo className="site-brand" tagline />
         <nav className={mobileMenu ? "main-nav open" : "main-nav"}>
-          <button onClick={() => { setCategory("All"); setMobileMenu(false); document.querySelector("#new-arrivals")?.scrollIntoView({ behavior: "smooth" }); }}>New Arrivals</button>
+          <button onClick={() => { setPage(1); setCategory("All"); setMobileMenu(false); document.querySelector("#new-arrivals")?.scrollIntoView({ behavior: "smooth" }); }}>New Arrivals</button>
           <button onClick={() => { setMobileMenu(false); showAllProducts(); }}>Shop</button>
           <button onClick={() => { setMobileMenu(false); showAllProducts("Women"); }}>Women</button>
           <button onClick={() => { setMobileMenu(false); showAllProducts("Men"); }}>Men</button>
-          <button onClick={() => { setSort("rating"); setMobileMenu(false); document.querySelector("#new-arrivals")?.scrollIntoView({ behavior: "smooth" }); }}>Trending</button>
-          <button onClick={() => { setCategory("All"); setMobileMenu(false); document.querySelector("#categories")?.scrollIntoView({ behavior: "smooth" }); }}>Collections</button>
+          <button onClick={() => { setPage(1); setSort("rating"); setMobileMenu(false); document.querySelector("#new-arrivals")?.scrollIntoView({ behavior: "smooth" }); }}>Trending</button>
+          <button onClick={() => { setPage(1); setCategory("All"); setMobileMenu(false); document.querySelector("#categories")?.scrollIntoView({ behavior: "smooth" }); }}>Collections</button>
           <button
             className="nav-sale"
             onClick={() => {
@@ -531,7 +562,7 @@ function Index() {
       <main id="top">
         <section className="hero home-hero">
           <div className="home-hero-main">
-            <img src={marketingImages.hero} alt="Models wearing the new season collection" />
+            <img src={marketingImages.hero} alt="Models wearing the new season collection" fetchPriority="high" />
             <div className="hero-shade" />
             <div className="hero-copy">
               <span className="eyebrow light">NEW SEASON COLLECTION</span>
@@ -583,7 +614,7 @@ function Index() {
                   showAllProducts(c.filter);
                 }}
               >
-                {c.image ? <img src={c.image} alt="" /> : <span className="category-image-empty" />}
+                {c.image ? <img src={c.image} alt="" loading="lazy" decoding="async" /> : <span className="category-image-empty" />}
                 <span className="category-title">
                   {c.name}
                   <ArrowRight size={17} />
@@ -636,29 +667,29 @@ function Index() {
             <div className="filter-chips">
               <button
                 className={category === "All" ? "chip active" : "chip"}
-                onClick={() => setCategory("All")}
+                onClick={() => { setPage(1); setCategory("All"); }}
               >
-                All pieces <span>{products.length}</span>
+                All pieces <span>{productCount}</span>
               </button>
               {categories.map((c) => (
                 <button
                   className={category === c.name ? "chip active" : "chip"}
                   key={c.slug}
-                  onClick={() => setCategory(c.name)}
+                  onClick={() => { setPage(1); setCategory(c.name); }}
                 >
                   {c.name}
                 </button>
               ))}
               <button
                 className={saleOnly ? "chip sale-chip active" : "chip sale-chip"}
-                onClick={() => setSaleOnly(!saleOnly)}
+                onClick={() => { setPage(1); setSaleOnly(!saleOnly); }}
               >
                 On sale
               </button>
             </div>
             <label className="sort-select">
               <SlidersHorizontal size={15} />
-              <select value={sort} onChange={(e) => setSort(e.target.value)}>
+              <select value={sort} onChange={(e) => { setPage(1); setSort(e.target.value); }}>
                 <option value="featured">Featured</option>
                 <option value="price-low">Price: low to high</option>
                 <option value="price-high">Price: high to low</option>
@@ -667,14 +698,15 @@ function Index() {
               <ChevronDown size={14} />
             </label>
           </div>
-          {productsLoading ? (
+          {productsLoading && page === 1 ? (
             <div className="empty-state">Loading products…</div>
-          ) : productsError ? (
+          ) : productsError && page === 1 ? (
             <div className="empty-state">Products are unavailable right now. {productsError}</div>
           ) : (
             <>
+              {productsError && <div className="empty-state" role="status">{productsError}</div>}
               <div className="product-grid">
-                {filtered.slice(0, 12).map((p) => (
+                {filtered.slice(0, page * 24).map((p) => (
                   <ProductCard
                     key={p.id}
                     product={p}
@@ -690,12 +722,13 @@ function Index() {
               )}
             </>
           )}
-          {filtered.length > 12 && (
+          {hasMoreProducts && (
             <button
               className="button button-outline load-more"
-              onClick={() => notify("You’re all caught up with the latest edit.")}
+              disabled={productsLoading}
+              onClick={() => setPage((current) => current + 1)}
             >
-              Discover more <ArrowDown size={15} />
+              {productsLoading ? "Loading…" : "Discover more"} <ArrowDown size={15} />
             </button>
           )}
         </section>
@@ -919,7 +952,7 @@ function ProductCard({
     <article className={compact ? "product-card product-card-compact" : "product-card"}>
       <div className="product-image-wrap">
         <button className="product-image" onClick={onOpen}>
-          <img src={product.images[0]} alt={product.name} />
+          <img src={product.images[0]} alt={product.name} loading="lazy" decoding="async" />
         </button>
         <div className="product-badges">
           {product.tags.includes("new") && <span className="badge-new">NEW</span>}
